@@ -92,6 +92,7 @@ export type Case = {
   amount_uzs: number | null;
   description: string;
   claimant: { id: string; name: string; phone: string };
+  on_behalf_of: Behalf | null;
   respondent: { name: string; phone: string };
   invite_token: string;
   classification: Classification | null;
@@ -119,8 +120,19 @@ export type ProcedureState = {
   extended: boolean;
   extension_requested_by: "" | RoomParty;
   termination_reason: string;
-  signatories: Record<RoomParty, { full_name: string; address: string } | null>;
+  signatories: Record<RoomParty, Signatory | null>;
 };
+/** Art. 10, 11: whom the claimant's account acts for as a vakil. `claimant.name` already reads "X (vakili: Y)". */
+export type Behalf = {
+  kind: "person" | "company";
+  name: string;
+  phone: string;
+  stir: string;
+  basis: "ishonchnoma" | "qonuniy" | "rahbar";
+  doc_no: string;
+  doc_date: string;
+};
+export type Signatory = { full_name: string; address: string; representative: { full_name: string; address: string } | null };
 export type Procedure = {
   title: string;
   language: Lang;
@@ -185,7 +197,7 @@ export type Meeting = {
   note: string;
   status: MeetingStatus;
 };
-export type ApprovalState = { decision: "approved" | "changes"; comment: string; at: string; current: boolean; full_name: string; address: string } | null;
+export type ApprovalState = { decision: "approved" | "changes"; comment: string; at: string; current: boolean; full_name: string; address: string; rep_full_name: string; rep_address: string } | null;
 export type Room = {
   case_id: string;
   code: string;
@@ -193,6 +205,7 @@ export type Room = {
   viewer: "mediator" | RoomParty;
   mediator: { name: string; registry_no: string } | null;
   names: Record<RoomParty, string>;
+  represented: { kind: Behalf["kind"]; name: string; representative: string } | null;
   threads: { party: RoomParty; name: string; unread: number; last: RoomMessage | null }[];
   meetings: Meeting[];
   agreement: Agreement | null;

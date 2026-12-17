@@ -7,7 +7,7 @@ import { use, useState } from "react";
 import { toast } from "sonner";
 import useSWR from "swr";
 import { Avatar } from "@/components/brand/bits";
-import { CaseHeader, PositionCard, Timeline } from "@/components/case/parts";
+import { BehalfCard, CaseHeader, PositionCard, Timeline } from "@/components/case/parts";
 import { PaymentCard } from "@/components/case/payment";
 import { ProcedureDoc, TermCard, TerminateButton } from "@/components/case/procedure";
 import { ReviewCard } from "@/components/case/review";
@@ -137,6 +137,7 @@ function CaseView({ id }: { id: string }) {
               {c.mediator && <Party name={c.mediator.name} role={`Mediator · ${c.mediator.registry_no}`} />}
             </div>
           </section>
+          {c.on_behalf_of && <BehalfCard data={c.on_behalf_of} />}
         </aside>
       </div>
 

@@ -23,7 +23,8 @@ def approvals_state(case) -> dict:
     out = {"claimant": None, "respondent": None}
     for a in Approval.objects.filter(case=case):
         out[a.party] = {"decision": a.decision, "comment": a.comment, "at": a.at.isoformat(), "current": bool(h) and a.agreement_hash == h,
-                        "full_name": a.full_name, "address": a.address}
+                        "full_name": a.full_name, "address": a.address,
+                        "rep_full_name": a.rep_full_name, "rep_address": a.rep_address}
     return out
 
 

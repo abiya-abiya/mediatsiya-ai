@@ -40,14 +40,12 @@ def _som(n: int) -> str:
 
 def terms(case: Case, mediator, language: str, start) -> dict:
     """The procedure agreement for `case` with `mediator`, starting at `start`."""
-    profile = getattr(case.claimant, "profile", None)
-    claimant = profile.full_name if profile else case.claimant.username
     fee = mediator.price_uzs
     deadline = start + timedelta(days=TERM_DAYS)
     subject = (case.classification or {}).get("summary") or case.description
     amount = f", {_som(case.amount_uzs)}" if case.amount_uzs else ""
     clauses = [
-        ("1. Taraflar", f"Murojaatchi: {claimant}. Ikkinchi tomon: {case.respondent_name or '—'}. Taraflar mediatsiyada shaxsan yoki vakili orqali ishtirok etadi (10-modda)."),
+        ("1. Taraflar", f"Murojaatchi: {case.claimant_name()}. Ikkinchi tomon: {case.respondent_name or '—'}. Taraflar mediatsiyada shaxsan yoki vakili orqali ishtirok etadi (10-modda)."),
         ("2. Nizo predmeti", f"{DisputeType(case.dispute_type).label}{amount}: {subject[:400]}"),
         ("3. Mediator", f"{mediator.name}, Adliya vazirligi Mediatorlar reyestri № {mediator.registry_no}. Mediator mustaqil va xolis; mustaqilligiga taʼsir qiluvchi holat yuzaga kelsa, bu haqda taraflarga aytadi va mediatsiyadan voz kechadi (9, 13-moddalar)."),
         ("4. Tartib-taomil tartibi", "Mediator taraflar bilan birgalikda va har biri bilan alohida uchrashuvlar oʻtkazadi, ogʻzaki va yozma tavsiyalar beradi (13-modda). Muloqot Murosa platformasidagi maxfiy suhbat va uchrashuvlar orqali olib boriladi. Yarashishga majburlash taqiqlanadi (7-modda)."),

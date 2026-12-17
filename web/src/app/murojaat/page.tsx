@@ -14,6 +14,7 @@ import {
   StepHeading,
   Stepper,
 } from "@/components/intake/steps";
+import type { BehalfDraft } from "@/components/intake/behalf";
 import { AppShell } from "@/components/shell/app-header";
 import { api, errorText } from "@/lib/api";
 import { useUser } from "@/lib/auth";
@@ -61,6 +62,7 @@ function Wizard() {
   const [region, setRegion] = useState<Region | "">(prefilled ? "toshkent-sh" : "");
   const [classification, setClassification] = useState<Classification | null>(null);
   const [comparison, setComparison] = useState<Comparison | null>(null);
+  const [behalf, setBehalf] = useState<BehalfDraft | null>(null); // null: the user applies for themselves
   const [rName, setRName] = useState("");
   const [rPhone, setRPhone] = useState("+998 ");
   const [invite, setInvite] = useState<AiInvite | null>(null);
@@ -108,7 +110,7 @@ function Wizard() {
     try {
       const inv = await api<AiInvite>("/ai/invite/", {
         body: {
-          claimant_name: user?.name ?? "",
+          claimant_name: behalf ? `${behalf.name.trim()} (vakili: ${user?.name ?? ""})` : (user?.name ?? ""),
           respondent_name: rName.trim(),
           dispute_type: classification.dispute_type,
           amount_uzs: classification.amount_uzs,
@@ -138,6 +140,8 @@ function Wizard() {
           classification,
           comparison,
           invite_text: inviteText.trim(),
+          // formatPhone leaves a bare "+998" when the optional phone was cleared
+          on_behalf_of: behalf && { ...behalf, phone: behalf.phone.replace(/\D/g, "").length === 12 ? behalf.phone : "" },
         },
       });
       setCreated(c);
@@ -174,7 +178,7 @@ function Wizard() {
           exit={{ opacity: 0, x: -24 }}
           transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
         >
-          {phase === "describe" && <DescribeStep text={text} setText={setText} region={region} setRegion={setRegion} onNext={classify} />}
+          {phase === "describe" && <DescribeStep text={text} setText={setText} region={region} setRegion={setRegion} behalf={behalf} setBehalf={setBehalf} onNext={classify} />}
 
           {phase === "classifying" && (
             <>

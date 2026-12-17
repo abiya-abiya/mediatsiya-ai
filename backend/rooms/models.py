@@ -64,6 +64,9 @@ class Approval(models.Model):
     # Art. 29: the agreement must name each party in full and give a residence or postal address
     full_name = models.CharField("F.I.Sh. (toʻliq)", max_length=160, blank=True)
     address = models.CharField("Yashash joyi yoki pochta manzili", max_length=250, blank=True)
+    # Art. 29: when a vakil makes the agreement, their full name and residence are required too
+    rep_full_name = models.CharField("Vakilning F.I.Sh.", max_length=160, blank=True)
+    rep_address = models.CharField("Vakilning yashash joyi", max_length=250, blank=True)
     agreement_hash = models.CharField(max_length=40)
     at = models.DateTimeField(default=timezone.now)
 

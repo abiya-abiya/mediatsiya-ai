@@ -15,7 +15,7 @@ import { ApprovalStatus } from "@/components/room/approval";
 import { MediatorInbox } from "@/components/room/inbox";
 import { MeetingsPanel } from "@/components/room/meetings";
 import { RoomTabs } from "@/components/room/tabs";
-import { CaseHeader, PositionCard, Timeline } from "@/components/case/parts";
+import { BehalfCard, CaseHeader, PositionCard, Timeline } from "@/components/case/parts";
 import { MediatorPaymentCard } from "@/components/case/payment";
 import { ProcedureDoc, TermCard, TerminateButton } from "@/components/case/procedure";
 import { AppShell } from "@/components/shell/app-header";
@@ -334,6 +334,7 @@ function Workspace({ id }: { id: string }) {
               </div>
             </div>
           )}
+          {c.on_behalf_of && <BehalfCard data={c.on_behalf_of} />}
           {c.payment && <MediatorPaymentCard payment={c.payment} />}
           <section className={cn("sheet p-5")}>
             <h2 className="mb-4 text-lg font-semibold text-ink">Jarayon</h2>

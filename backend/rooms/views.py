@@ -65,8 +65,7 @@ def require_mediator(case):
 
 def name_of(case, party):
     if party == "claimant":
-        p = getattr(case.claimant, "profile", None)
-        return p.full_name if p else case.claimant.username
+        return case.claimant_name()
     return case.respondent_name or "Ikkinchi tomon"
 
 
@@ -79,6 +78,12 @@ def meeting_json(m: Meeting):
         "id": str(m.id), "party": m.party, "start": m.start.isoformat(), "minutes": m.minutes, "mode": m.mode,
         "place": m.place, "note": m.note, "status": m.status,
     }
+
+
+def represented_json(case):
+    """The represented claimant, without phone or document: the respondent sees this too."""
+    b = case.on_behalf_of
+    return {"kind": b["kind"], "name": b["name"], "representative": case.account_name()} if b else None
 
 
 def room_json(case, actor):
@@ -98,6 +103,7 @@ def room_json(case, actor):
         "viewer": actor,
         "mediator": {"name": case.mediator.name, "registry_no": case.mediator.registry_no} if case.mediator else None,
         "names": {"claimant": name_of(case, "claimant"), "respondent": name_of(case, "respondent")},
+        "represented": represented_json(case),
         "threads": threads,
         "meetings": [meeting_json(m) for m in meetings],
         "agreement": case.agreement,
@@ -166,13 +172,19 @@ def handle_approve(request, case, party):
     comment = str(request.data.get("comment", ""))[:500]
     full_name = " ".join(str(request.data.get("full_name", "")).split())[:160]
     address = str(request.data.get("address", "")).strip()[:250]
-    # Art. 29: surname, first name, patronymic and a residence or postal address of each party
-    if decision == "approved" and (len(full_name.split()) < 3 or len(address) < 10):
+    behalf = case.on_behalf_of if party == "claimant" else None
+    rep_full_name = " ".join(str(request.data.get("rep_full_name", "")).split())[:160] if behalf else ""
+    rep_address = str(request.data.get("rep_address", "")).strip()[:250] if behalf else ""
+    # Art. 29: surname, first name, patronymic and a residence or postal address of each party; a company has one name
+    name_ok = len(full_name) >= 3 if behalf and behalf["kind"] == "company" else len(full_name.split()) >= 3
+    if decision == "approved" and (not name_ok or len(address) < 10):
         return Response({"detail": "Familiya, ism, otasining ismi va yashash joyi (pochta manzili) kerak (29-modda)"}, status=400)
+    if decision == "approved" and behalf and (len(rep_full_name.split()) < 3 or len(rep_address) < 10):
+        return Response({"detail": "Vakilning familiyasi, ismi, otasining ismi va yashash joyi kerak (29-modda)"}, status=400)
     Approval.objects.update_or_create(
         case=case, party=party,
         defaults={"decision": decision, "comment": comment, "agreement_hash": agreement_hash(case.agreement), "at": timezone.now(),
-                  "full_name": full_name, "address": address},
+                  "full_name": full_name, "address": address, "rep_full_name": rep_full_name, "rep_address": rep_address},
     )
     text = "Kelishuv loyihasini tasdiqladi." if decision == "approved" else f"Kelishuvga oʻzgartirish soʻradi: {comment or '—'}"
     Message.objects.create(case=case, party=party, sender=party, text=text, read_by_party=True)

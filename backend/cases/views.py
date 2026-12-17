@@ -43,7 +43,7 @@ EVENT_LABELS = {
 }
 CREATE_FIELDS = [
     "description", "dispute_type", "region", "amount_uzs", "respondent", "classification", "comparison",
-    "invite_text", "claimant_position",
+    "invite_text", "claimant_position", "on_behalf_of",
 ]
 PATCH_FIELDS = [
     "status", "classification", "comparison", "invite_text", "claimant_position", "brief", "agreement", "region",
@@ -92,6 +92,8 @@ def invalid(ser):
     """The web client shows only `detail`, so flatten DRF field errors into it (None when valid)."""
     if ser.is_valid():
         return None
+    if "on_behalf_of" in ser.errors:
+        return Response({"detail": "Vakillik maʼlumotlarini toʻliq va toʻgʻri kiriting"}, status=400)
     return Response({"detail": "Notoʻgʻri maʼlumot: " + ", ".join(ser.errors)}, status=400)
 
 
@@ -299,10 +301,9 @@ def invite_case(token):
 @authentication_classes([])  # public: the respondent opens it on a phone without an account
 def invite_detail(request, token):
     case = invite_case(token)
-    profile = getattr(case.claimant, "profile", None)
     return Response({
         "code": case.code,
-        "claimant_name": profile.full_name if profile else case.claimant.username,
+        "claimant_name": case.claimant_name(),
         "dispute_type": case.dispute_type,
         "amount_uzs": case.amount_uzs,
         "invite_text": case.invite_text,
@@ -349,7 +350,6 @@ def my_invites(request):
     out = []
     for c in rows.order_by("-created_at")[:500]:  # shortcut: phone match in Python; index a normalized column at scale
         if phone_key(c.respondent_phone) == key:
-            p = getattr(c.claimant, "profile", None)
-            out.append({"code": c.code, "claimant_name": p.full_name if p else c.claimant.username, "dispute_type": c.dispute_type,
+            out.append({"code": c.code, "claimant_name": c.claimant_name(), "dispute_type": c.dispute_type,
                         "status": c.status, "invite_token": c.invite_token, "created_at": c.created_at})
     return Response(out[:20])

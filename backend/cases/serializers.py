@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from accounts.views import user_json
+from accounts.views import not_future, user_json
 from mediators.serializers import MediatorSerializer
 
 from .models import Case, CaseEvent
@@ -13,8 +13,36 @@ def signatories(case):
 
     out = {"claimant": None, "respondent": None}
     for a in Approval.objects.filter(case=case, decision="approved").exclude(address=""):
-        out[a.party] = {"full_name": a.full_name, "address": a.address}
+        rep = {"full_name": a.rep_full_name, "address": a.rep_address} if a.rep_full_name else None
+        out[a.party] = {"full_name": a.full_name, "address": a.address, "representative": rep}
     return out
+
+
+class BehalfSerializer(serializers.Serializer):
+    """Whom a vakil acts for, and the document that gives the authority.
+    shortcut: the document is self-declared, nobody checks it; add e-ishonchnoma or file review before real use."""
+
+    BASES = {"person": ("ishonchnoma", "qonuniy"), "company": ("rahbar", "ishonchnoma")}
+
+    kind = serializers.ChoiceField(choices=["person", "company"])
+    name = serializers.CharField(min_length=3, max_length=160)
+    phone = serializers.RegexField(r"^\+?[0-9 ()-]{9,20}$", required=False, allow_blank=True, default="")
+    stir = serializers.RegexField(r"^[0-9]{9}$", required=False, allow_blank=True, default="")
+    basis = serializers.ChoiceField(choices=["ishonchnoma", "qonuniy", "rahbar"])
+    doc_no = serializers.CharField(max_length=60)
+    doc_date = serializers.DateField(validators=[not_future])
+    declaration = serializers.BooleanField(write_only=True)  # "I am authorised to act for them"
+
+    def validate(self, attrs):
+        if not attrs.pop("declaration"):
+            raise serializers.ValidationError({"declaration": "kerak"})
+        if attrs["basis"] not in self.BASES[attrs["kind"]]:
+            raise serializers.ValidationError({"basis": "mos emas"})
+        if attrs["kind"] == "person":
+            attrs["stir"] = ""
+        elif not attrs["stir"]:
+            raise serializers.ValidationError({"stir": "kerak"})
+        return {**attrs, "doc_date": attrs["doc_date"].isoformat()}
 
 
 class CaseEventSerializer(serializers.ModelSerializer):
@@ -38,7 +66,7 @@ class CaseSerializer(serializers.ModelSerializer):
         model = Case
         fields = [
             "id", "code", "status", "dispute_type", "region", "amount_uzs", "description", "claimant",
-            "respondent", "invite_token", "classification", "comparison", "invite_text", "claimant_position",
+            "on_behalf_of", "respondent", "invite_token", "classification", "comparison", "invite_text", "claimant_position",
             "respondent_position", "brief", "mediator", "session_at", "agreement", "agreed_at", "events",
             "created_at", "updated_at", "review", "payment",
             "proposed_mediator", "proposed_session_at", "procedure", "procedure_deadline", "extended",
@@ -53,7 +81,7 @@ class CaseSerializer(serializers.ModelSerializer):
     def get_claimant(self, case):
         u = user_json(case.claimant)
         profile = getattr(case.claimant, "profile", None)
-        return {"id": u["id"], "name": u["name"], "phone": profile.phone if profile else ""}
+        return {"id": u["id"], "name": case.claimant_name(), "phone": profile.phone if profile else ""}
 
     def get_review(self, case):
         r = getattr(case, "review", None)
@@ -67,6 +95,13 @@ class CaseSerializer(serializers.ModelSerializer):
 
     def get_signatories(self, case):
         return signatories(case)
+
+    def validate_on_behalf_of(self, value):
+        if value is None:
+            return None
+        ser = BehalfSerializer(data=value)
+        ser.is_valid(raise_exception=True)
+        return ser.validated_data
 
     def validate_respondent(self, value):
         return {"respondent_name": str(value.get("name") or ""), "respondent_phone": str(value.get("phone") or "")}

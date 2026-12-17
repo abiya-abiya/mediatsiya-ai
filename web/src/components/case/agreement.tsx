@@ -85,15 +85,22 @@ export function AgreementDoc({ c, agreement, qr, stamped = true, className }: { 
       </ol>
       <div className="mt-10 grid gap-8 font-sans text-sm sm:grid-cols-3">
         {[
-          { r: "Murojaatchi", n: c.signatories?.claimant?.full_name || c.claimant.name, a: c.signatories?.claimant?.address },
-          { r: "Ikkinchi tomon", n: c.signatories?.respondent?.full_name || c.respondent.name, a: c.signatories?.respondent?.address },
-          { r: "Mediator · tasdiqladi", n: c.mediator?.name ?? "—", a: c.mediator ? `Reyestr № ${c.mediator.registry_no}` : undefined },
+          { r: "Murojaatchi", n: c.signatories?.claimant?.full_name || c.claimant.name, a: c.signatories?.claimant?.address, rep: c.signatories?.claimant?.representative },
+          { r: "Ikkinchi tomon", n: c.signatories?.respondent?.full_name || c.respondent.name, a: c.signatories?.respondent?.address, rep: c.signatories?.respondent?.representative },
+          { r: "Mediator · tasdiqladi", n: c.mediator?.name ?? "—", a: c.mediator ? `Reyestr № ${c.mediator.registry_no}` : undefined, rep: undefined },
         ].map((s) => (
           <div key={s.r}>
             <div className="h-10 border-b border-ink/40" />
             <p className="mt-1.5 font-semibold text-ink">{s.n}</p>
             {s.a && <p className="text-xs text-ink">{s.a}</p>}
             <p className="text-ink-soft">{s.r}</p>
+            {s.rep && (
+              <div className="mt-2">
+                <p className="font-semibold text-ink">{s.rep.full_name}</p>
+                <p className="text-xs text-ink">{s.rep.address}</p>
+                <p className="text-ink-soft">Vakil · imzoladi</p>
+              </div>
+            )}
           </div>
         ))}
       </div>

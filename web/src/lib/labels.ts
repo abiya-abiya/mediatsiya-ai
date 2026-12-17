@@ -1,4 +1,4 @@
-import type { Area, CaseStatus, DisputeType, Lang, Region, Role } from "./types";
+import type { Area, Behalf, CaseStatus, DisputeType, Lang, Region, Role } from "./types";
 
 export const DISPUTE_LABEL: Record<DisputeType, string> = {
   qarz: "Qarz",
@@ -101,3 +101,6 @@ export function areaOf(t: DisputeType): Area {
 
 export const REGIONS = Object.keys(REGION_LABEL) as Region[];
 export const DISPUTE_TYPES = Object.keys(DISPUTE_LABEL) as DisputeType[];
+
+/** What gives a vakil the authority to act (Behalf.basis). */
+export const BASIS_LABEL: Record<Behalf["basis"], string> = { ishonchnoma: "Ishonchnoma", qonuniy: "Qonuniy vakil", rahbar: "Tashkilot rahbari" };

@@ -395,7 +395,7 @@ function mockPosition(answers: { q: string; a: string }[]): Position {
 type RoomsStore = {
   messages: (RoomMessage & { caseId: string; readM: boolean; readP: boolean })[];
   meetings: (Meeting & { caseId: string })[];
-  approvals: Record<string, Partial<Record<RoomParty, { decision: "approved" | "changes"; comment: string; at: string; hash: string; full_name?: string; address?: string }>>>;
+  approvals: Record<string, Partial<Record<RoomParty, { decision: "approved" | "changes"; comment: string; at: string; hash: string; full_name?: string; address?: string; rep_full_name?: string; rep_address?: string }>>>;
 };
 const ROOMS_KEY = "ma.mock.rooms.v1";
 
@@ -425,7 +425,7 @@ function approvalsOf(r: RoomsStore, c: Case) {
   const a = r.approvals[c.id] ?? {};
   const one = (p: RoomParty) => {
     const x = a[p];
-    return x ? { decision: x.decision, comment: x.comment, at: x.at, current: !!h && x.hash === h, full_name: x.full_name ?? "", address: x.address ?? "" } : null;
+    return x ? { decision: x.decision, comment: x.comment, at: x.at, current: !!h && x.hash === h, full_name: x.full_name ?? "", address: x.address ?? "", rep_full_name: x.rep_full_name ?? "", rep_address: x.rep_address ?? "" } : null;
   };
   return { claimant: one("claimant"), respondent: one("respondent") };
 }
@@ -446,6 +446,7 @@ function roomOf(c: Case, viewer: "mediator" | RoomParty) {
     viewer,
     mediator: c.mediator ? { name: c.mediator.name, registry_no: c.mediator.registry_no } : null,
     names,
+    represented: c.on_behalf_of ? { kind: c.on_behalf_of.kind, name: c.on_behalf_of.name, representative: c.claimant.name.replace(/^.* \(vakili: (.*)\)$/, "$1") } : null,
     threads: parties.map((p) => {
       const msgs = r.messages.filter((m) => m.caseId === c.id && m.party === p);
       const unread = msgs.filter((m) => (viewer === "mediator" ? m.sender !== "mediator" && !m.readM : m.sender === "mediator" && !m.readP)).length;
@@ -536,13 +537,20 @@ function roomRoute(method: string, rest: string, c: Case, viewer: "mediator" | R
     if (!c.agreement) throw new MockError(400, "Kelishuv loyihasi hali yoʻq");
     const fullName = String(body.full_name ?? "").split(/\s+/).filter(Boolean).join(" ");
     const address = String(body.address ?? "").trim();
-    if (body.decision === "approved" && (fullName.split(" ").length < 3 || address.length < 10))
+    const behalf = viewer === "claimant" ? c.on_behalf_of : null;
+    const repFullName = behalf ? String(body.rep_full_name ?? "").split(/\s+/).filter(Boolean).join(" ") : "";
+    const repAddress = behalf ? String(body.rep_address ?? "").trim() : "";
+    const nameOk = behalf?.kind === "company" ? fullName.length >= 3 : fullName.split(" ").length >= 3;
+    if (body.decision === "approved" && (!nameOk || address.length < 10))
       throw new MockError(400, "Familiya, ism, otasining ismi va yashash joyi (pochta manzili) kerak (29-modda)");
+    if (body.decision === "approved" && behalf && (repFullName.split(" ").length < 3 || repAddress.length < 10))
+      throw new MockError(400, "Vakilning familiyasi, ismi, otasining ismi va yashash joyi kerak (29-modda)");
     r.approvals[c.id] = {
       ...(r.approvals[c.id] ?? {}),
-      [viewer]: { decision: body.decision as "approved", comment: String(body.comment ?? ""), at: now(), hash: agreementHash(c.agreement), full_name: fullName, address },
+      [viewer]: { decision: body.decision as "approved", comment: String(body.comment ?? ""), at: now(), hash: agreementHash(c.agreement), full_name: fullName, address, rep_full_name: repFullName, rep_address: repAddress },
     };
-    c.signatories = { ...c.signatories, [viewer]: body.decision === "approved" ? { full_name: fullName, address } : null };
+    const representative = behalf ? { full_name: repFullName, address: repAddress } : null;
+    c.signatories = { ...c.signatories, [viewer]: body.decision === "approved" ? { full_name: fullName, address, representative } : null };
     r.messages.push({
       id: uid(),
       caseId: c.id,
@@ -699,6 +707,7 @@ export async function mockRoute<T>({ method, path, body, user }: Req): Promise<T
     const n = cases.length + 41;
     const t = now();
     const inviteText = String(b.invite_text ?? "");
+    const behalf = (b.on_behalf_of as Case["on_behalf_of"]) ?? null;
     const c: Case = {
       id: uid(),
       code: `MD-2026-${String(n).padStart(4, "0")}`,
@@ -707,7 +716,8 @@ export async function mockRoute<T>({ method, path, body, user }: Req): Promise<T
       region: (b.region as Region) ?? "toshkent-sh",
       amount_uzs: (b.amount_uzs as number | null) ?? null,
       description: String(b.description ?? ""),
-      claimant: { id: user.id, name: user.name, phone: "+998901234567" },
+      claimant: { id: user.id, name: behalf ? `${behalf.name} (vakili: ${user.name})` : user.name, phone: "+998901234567" },
+      on_behalf_of: behalf,
       respondent: (b.respondent as Case["respondent"]) ?? { name: "", phone: "" },
       invite_token: uid().replace(/-/g, ""),
       classification: (b.classification as Classification) ?? null,

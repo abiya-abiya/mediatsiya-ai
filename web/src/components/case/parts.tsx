@@ -6,8 +6,8 @@ import Link from "next/link";
 import { cn } from "cn";
 import { AiSourceChip, Avatar, StatusBadge } from "@/components/brand/bits";
 import { dateUz, som } from "@/lib/format";
-import { DISPUTE_LABEL, REGION_LABEL } from "@/lib/labels";
-import type { Case, CaseEvent, Position } from "@/lib/types";
+import { BASIS_LABEL, DISPUTE_LABEL, REGION_LABEL } from "@/lib/labels";
+import type { Behalf, Case, CaseEvent, Position } from "@/lib/types";
 
 export function CaseCard({ item, href, index = 0 }: { item: Case; href: string; index?: number }) {
   return (
@@ -95,6 +95,23 @@ function Row({ label, items }: { label: string; items: string[] }) {
       <dt className="text-xs font-semibold tracking-wide text-ink-soft uppercase">{label}</dt>
       <dd className="mt-0.5 text-ink">{items.join("; ")}</dd>
     </div>
+  );
+}
+
+/** Whom the claimant acts for and on what document. Shown to the mediator and the vakil, never to the other party. */
+export function BehalfCard({ data }: { data: Behalf }) {
+  return (
+    <section className="sheet p-5">
+      <h2 className="text-lg font-semibold text-ink">Vakillik</h2>
+      <p className="mt-1 text-sm text-ink-soft">Murojaatchi nomidan vakil ishtirok etadi (10, 11-moddalar).</p>
+      <dl className="mt-3 space-y-2 text-sm">
+        <Row label={data.kind === "company" ? "Tashkilot" : "Kim nomidan"} items={[data.name]} />
+        {data.stir && <Row label="STIR" items={[data.stir]} />}
+        {data.phone && <Row label="Telefon" items={[data.phone]} />}
+        <Row label="Asos" items={[`${BASIS_LABEL[data.basis]}, № ${data.doc_no}, ${data.doc_date.split("-").reverse().join(".")}`]} />
+      </dl>
+      <p className="mt-3 text-xs text-ink-soft">Hujjat maʼlumotlarini vakil kiritgan, platforma uni tekshirmagan.</p>
+    </section>
   );
 }
 

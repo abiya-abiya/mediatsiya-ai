@@ -29,6 +29,7 @@ import { som } from "@/lib/format";
 import { DISPUTE_LABEL, DISPUTE_TYPES, REGION_LABEL, REGIONS } from "@/lib/labels";
 import { toYangi } from "@/lib/yangi";
 import type { Case, Classification, Comparison, DisputeType, Region } from "@/lib/types";
+import { BehalfPicker, behalfReady, type BehalfDraft } from "./behalf";
 import { VoiceButton } from "./voice-button";
 
 export const STEP_TITLES = ["Tavsif", "Tahlil", "Taqqoslash", "Ikkinchi tomon", "Taklif"];
@@ -70,18 +71,23 @@ export function DescribeStep({
   setText,
   region,
   setRegion,
+  behalf,
+  setBehalf,
   onNext,
 }: {
   text: string;
   setText: (t: string) => void;
   region: Region | "";
   setRegion: (r: Region) => void;
+  behalf: BehalfDraft | null;
+  setBehalf: (b: BehalfDraft | null) => void;
   onNext: () => void;
 }) {
   const left = Math.max(0, 20 - text.trim().length);
   return (
     <div>
       <StepHeading eyebrow="1-qadam" title="Nima boʻldi?" text="Nizoni oʻz soʻzingiz bilan yozing yoki ovoz bilan aytib bering. Oʻzbekcha yoki ruscha boʻlishi mumkin." />
+      <BehalfPicker value={behalf} onChange={setBehalf} />
       <div className="sheet p-4 sm:p-5">
         <textarea
           value={text}
@@ -136,7 +142,7 @@ export function DescribeStep({
       </div>
 
       <div className="mt-8 flex justify-end">
-        <Button size="lg" variant="accord" disabled={left > 0 || !region} onClick={onNext}>
+        <Button size="lg" variant="accord" disabled={left > 0 || !region || (!!behalf && !behalfReady(behalf))} onClick={onNext}>
           Keyingisi <ArrowRight className="size-4" />
         </Button>
       </div>

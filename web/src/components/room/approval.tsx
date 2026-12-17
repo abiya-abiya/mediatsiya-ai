@@ -55,9 +55,17 @@ export function PartyApproval({ room, target, party, onChange }: { room: Room; t
   const mine = room.approvals[party];
   const agreed = room.status === "agreed" || room.status === "closed";
   // Art. 29: the agreement names each party in full (with patronymic) and gives a residence or postal address
-  const [fullName, setFullName] = useState(mine?.full_name || room.names[party]);
+  const behalf = party === "claimant" ? room.represented : null;
+  const company = behalf?.kind === "company";
+  const [fullName, setFullName] = useState(mine?.full_name || (behalf?.name ?? room.names[party]));
   const [address, setAddress] = useState(mine?.address ?? "");
-  const signerOk = fullName.trim().split(/\s+/).length >= 3 && address.trim().length >= 10;
+  const [repName, setRepName] = useState(mine?.rep_full_name || (behalf?.representative ?? ""));
+  const [repAddress, setRepAddress] = useState(mine?.rep_address ?? "");
+  const threeWords = (v: string) => v.trim().split(/\s+/).length >= 3;
+  const signerOk =
+    (company ? fullName.trim().length >= 3 : threeWords(fullName)) &&
+    address.trim().length >= 10 &&
+    (!behalf || (threeWords(repName) && repAddress.trim().length >= 10));
 
   if (!room.agreement) {
     return (
@@ -70,7 +78,7 @@ export function PartyApproval({ room, target, party, onChange }: { room: Room; t
   async function send(decision: "approved" | "changes") {
     setBusy(true);
     try {
-      await roomApi.approve(target, decision, decision === "changes" ? comment : "", decision === "approved" ? { full_name: fullName, address } : {});
+      await roomApi.approve(target, decision, decision === "changes" ? comment : "", decision === "approved" ? { full_name: fullName, address, ...(behalf && { rep_full_name: repName, rep_address: repAddress }) } : {});
       toast.success(decision === "approved" ? "Kelishuv tasdiqlandi" : "Izohingiz mediatorga yuborildi");
       setAsking(false);
       onChange();
@@ -130,26 +138,34 @@ export function PartyApproval({ room, target, party, onChange }: { room: Room; t
             <div className="space-y-3">
               <div className="grid gap-3 rounded-xl border border-rule bg-white p-4 sm:grid-cols-2">
                 <p className="text-sm text-ink-soft sm:col-span-2">Kelishuvda koʻrsatiladi (29-modda):</p>
-                <label className="space-y-1 text-sm font-medium text-ink">
-                  Familiya, ism, otasining ismi
-                  <input
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    autoComplete="name"
-                    placeholder="Karimov Aziz Bahodirovich"
-                    className="h-11 w-full rounded-lg border border-input bg-transparent px-2.5 text-base font-normal outline-none focus:border-accord"
-                  />
-                </label>
-                <label className="space-y-1 text-sm font-medium text-ink">
-                  Yashash joyi yoki pochta manzili
-                  <input
-                    value={address}
-                    onChange={(e) => setAddress(e.target.value)}
-                    autoComplete="street-address"
-                    placeholder="Toshkent sh., Chilonzor t., 9-mavze, 14-uy"
-                    className="h-11 w-full rounded-lg border border-input bg-transparent px-2.5 text-base font-normal outline-none focus:border-accord"
-                  />
-                </label>
+                {behalf && <p className="text-sm font-semibold text-ink sm:col-span-2">Siz vakili boʻlgan taraf</p>}
+                <SignerField
+                  label={company ? "Tashkilot nomi" : "Familiya, ism, otasining ismi"}
+                  value={fullName}
+                  onChange={setFullName}
+                  autoComplete={behalf ? "off" : "name"}
+                  placeholder="Karimov Aziz Bahodirovich"
+                />
+                <SignerField
+                  label={company ? "Joylashgan yeri (pochta manzili)" : "Yashash joyi yoki pochta manzili"}
+                  value={address}
+                  onChange={setAddress}
+                  autoComplete={behalf ? "off" : "street-address"}
+                  placeholder="Toshkent sh., Chilonzor t., 9-mavze, 14-uy"
+                />
+                {behalf && (
+                  <>
+                    <p className="text-sm font-semibold text-ink sm:col-span-2">Siz (vakil)</p>
+                    <SignerField label="Familiya, ism, otasining ismi" value={repName} onChange={setRepName} autoComplete="name" placeholder="Karimov Aziz Bahodirovich" />
+                    <SignerField
+                      label="Yashash joyingiz"
+                      value={repAddress}
+                      onChange={setRepAddress}
+                      autoComplete="street-address"
+                      placeholder="Toshkent sh., Chilonzor t., 9-mavze, 14-uy"
+                    />
+                  </>
+                )}
               </div>
             <div className="flex flex-wrap gap-2">
               <Button size="lg" variant="accord" disabled={busy || !signerOk} onClick={() => send("approved")}>
@@ -161,9 +177,24 @@ export function PartyApproval({ room, target, party, onChange }: { room: Room; t
             </div>
             </div>
           )}
-          <p className="text-xs text-ink-soft">{PARTY_TITLE[party]} sifatida tasdiqlaysiz. Matn oʻzgarsa, tasdiq qayta soʻraladi.</p>
+          <p className="text-xs text-ink-soft">{behalf ? `${behalf.name} vakili` : PARTY_TITLE[party]} sifatida tasdiqlaysiz. Matn oʻzgarsa, tasdiq qayta soʻraladi.</p>
         </div>
       )}
     </div>
+  );
+}
+
+function SignerField({ label, value, onChange, autoComplete, placeholder }: { label: string; value: string; onChange: (v: string) => void; autoComplete: string; placeholder: string }) {
+  return (
+    <label className="space-y-1 text-sm font-medium text-ink">
+      {label}
+      <input
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        autoComplete={autoComplete}
+        placeholder={placeholder}
+        className="h-11 w-full rounded-lg border border-input bg-transparent px-2.5 text-base font-normal outline-none focus:border-accord"
+      />
+    </label>
   );
 }

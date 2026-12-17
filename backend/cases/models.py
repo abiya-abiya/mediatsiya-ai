@@ -61,6 +61,9 @@ class Case(models.Model):
     claimant = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="cases", verbose_name="Murojaatchi"
     )
+    # Art. 10, 11: the claimant account acts for someone else (a vakil). Null = acts for themselves.
+    # {kind, name, phone, stir, basis, doc_no, doc_date}, see serializers.BehalfSerializer
+    on_behalf_of = models.JSONField("Kim nomidan (vakillik)", null=True, blank=True)
     respondent_name = models.CharField("Ikkinchi tomon", max_length=120, blank=True)
     respondent_phone = models.CharField("Ikkinchi tomon telefoni", max_length=20, blank=True)
     invite_token = models.CharField(max_length=64, unique=True, default=new_token, editable=False)
@@ -103,6 +106,16 @@ class Case(models.Model):
 
     def __str__(self):
         return self.code
+
+    def account_name(self):
+        profile = getattr(self.claimant, "profile", None)
+        return profile.full_name if profile else self.claimant.username
+
+    def claimant_name(self):
+        """The claimant party as shown everywhere; a represented party comes first, the vakil in brackets."""
+        if self.on_behalf_of:
+            return f"{self.on_behalf_of['name']} (vakili: {self.account_name()})"
+        return self.account_name()
 
     def payment(self):
         """Escrow view of the mediator fee: split 50/50, the odd soʻm goes to the claimant."""

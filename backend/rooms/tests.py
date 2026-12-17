@@ -41,3 +41,12 @@ class RoomRulesTest(TestCase):
         self.assertEqual(client.post(f"/api/rooms/{case.id}/approve/", {"decision": "approved", "full_name": "Karimov Aziz Bahodirovich", "address": "Toshkent sh., Chilonzor 5-uy"}, format="json").status_code, 200)
         self.assertEqual(APIClient().post(f"/api/rooms/t/{case.invite_token}/approve/", {"decision": "approved", "full_name": "Karimov Aziz Bahodirovich", "address": "Toshkent sh., Chilonzor 5-uy"}, format="json").status_code, 200)
         self.assertEqual(mediator.patch(f"/api/cases/{case.id}/", {"status": "agreed"}, format="json").status_code, 200)
+
+        # Art. 29: a vakil must also give their own full name and residence; a company has no patronymic
+        Case.objects.filter(pk=case.pk).update(status="scheduled", on_behalf_of={"kind": "company", "name": "Baraka MChJ"})
+        body = {"decision": "approved", "full_name": "Baraka MChJ", "address": "Toshkent sh., Chilonzor 5-uy"}
+        self.assertEqual(client.post(f"/api/rooms/{case.id}/approve/", body, format="json").status_code, 400)
+        body.update(rep_full_name="Karimov Aziz Bahodirovich", rep_address="Toshkent sh., Yunusobod 7-uy")
+        self.assertEqual(client.post(f"/api/rooms/{case.id}/approve/", body, format="json").status_code, 200)
+        signer = client.get(f"/api/cases/{case.id}/").data["signatories"]["claimant"]
+        self.assertEqual((signer["full_name"], signer["representative"]["full_name"]), ("Baraka MChJ", "Karimov Aziz Bahodirovich"))

@@ -46,6 +46,7 @@ const AVATAR_INKS = ["#0B5F58", "#2E4FA3", "#9A4A2C", "#7A4F12", "#1B2A4A", "#5B
 /** Initials on a tinted disc. Never real photos of people. */
 export function Avatar({ name, className }: { name: string; className?: string }) {
   const initials = name
+    .replace(/[^\p{L}\p{N}\s]/gu, "") // a company name may start with a quote mark
     .split(/\s+/)
     .filter(Boolean)
     .slice(0, 2)
