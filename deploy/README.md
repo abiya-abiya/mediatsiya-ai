@@ -24,6 +24,21 @@ It asks for `GEMINI_API_KEYS` and `DEMO_RESET_KEY` (from the team chat), generat
 `/etc/mediatsiya.env` (root:ubuntu, 640), installs the systemd unit, runs `deploy.sh`, seeds the demo data, asks for a new
 `admin` password, then sets up nginx and the certificate. Put the printed `https://…sslip.io` into `netlify.toml`.
 
+### The site on the same server (murosa.project-new.uz)
+
+`setup.sh` installs only the backend. To serve the Next.js site too, once, after `setup.sh`:
+
+1. Install Node 22 (nodesource.com, so that `npm` is `/usr/bin/npm`) and add 2 GB of swap: the build needs the memory.
+2. In `/etc/nginx/sites-available/mediatsiya` send `/api` and `/admin` to `http://127.0.0.1:8000` and `/` to `http://127.0.0.1:3000`,
+   then `sudo nginx -t && sudo systemctl reload nginx`.
+3. Install the service; `deploy.sh` sees it, builds the site and starts it:
+
+```
+sudo cp /srv/mediatsiya/deploy/mediatsiya-web.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable mediatsiya-web
+bash /srv/mediatsiya/deploy/deploy.sh
+```
+
 ## 3. Every update
 
 ```
