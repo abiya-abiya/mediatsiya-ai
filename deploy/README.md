@@ -30,4 +30,7 @@ It asks for `GEMINI_API_KEYS` and `DEMO_RESET_KEY` (from the team chat), generat
 ssh -i key.pem ubuntu@<ELASTIC_IP> bash /srv/mediatsiya/deploy/deploy.sh
 ```
 
-Logs: `journalctl -u mediatsiya -f`. Check from the laptop: `curl https://<ip-with-dashes>.sslip.io/api/health` → `{"ok": true, "ai": true}`.
+This updates the backend and, when the server has the `mediatsiya-web` service (murosa.project-new.uz does), rebuilds the site too.
+The build takes a minute or two; if it fails, the previous site stays.
+
+Logs: `journalctl -u mediatsiya -f` (backend), `journalctl -u mediatsiya-web -f` (site). Check from the laptop: `curl https://<ip-with-dashes>.sslip.io/api/health` → `{"ok": true, "ai": true}`.
