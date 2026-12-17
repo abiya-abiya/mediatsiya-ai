@@ -12,6 +12,7 @@
       "name": "Aziz Karimov",
       "phone": "+998901234567"
     },
+    "on_behalf_of": null,
     "respondent": {
       "name": "Bekzod Umarov",
       "phone": "+998931112233"
@@ -259,6 +260,7 @@
       "name": "Aziz Karimov",
       "phone": "+998901234567"
     },
+    "on_behalf_of": null,
     "respondent": {
       "name": "Bekzod Umarov",
       "phone": "+998931112233"
@@ -523,11 +525,13 @@
     "signatories": {
       "claimant": {
         "full_name": "Karimov Aziz Bahodirovich",
-        "address": "Toshkent sh., Yunusobod tumani, Amir Temur koʻchasi, 12-uy (demo)"
+        "address": "Toshkent sh., Yunusobod tumani, Amir Temur koʻchasi, 12-uy (demo)",
+        "representative": null
       },
       "respondent": {
         "full_name": "Umarov Bekzod Rustamovich",
-        "address": "Toshkent sh., Chilonzor tumani, 9-mavze, 14-uy, 23-xonadon (demo)"
+        "address": "Toshkent sh., Chilonzor tumani, 9-mavze, 14-uy, 23-xonadon (demo)",
+        "representative": null
       }
     }
   }

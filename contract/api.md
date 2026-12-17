@@ -64,7 +64,14 @@ type Case = { id: string; code: string /*"MD-2026-0042"*/; status: CaseStatus; d
   review: Review | null; payment: Payment | null;
   proposed_mediator: Mediator | null; proposed_session_at: string | null /*claimant's proposal waiting for the respondent*/;
   procedure: Procedure | null; procedure_deadline: string | null; extended: boolean; extension_requested_by: "" | RoomParty;
-  termination_reason: string; signatories: Record<RoomParty, { full_name: string; address: string } | null> };
+  termination_reason: string; signatories: Record<RoomParty, Signatory | null>;
+  on_behalf_of: Behalf | null /*a vakil acts for this person or company; null = the claimant acts for themselves*/ };
+// Art. 10, 11: the signed-in claimant may be a vakil. Then `claimant.name` (and every claimant name in rooms, invites and the
+// procedure agreement) is "<represented party> (vakili: <account name>)". Set only on create. The document is self-declared.
+type Behalf = { kind: "person" | "company"; name: string; phone: string; stir: string /*9 digits, company only*/;
+  basis: "ishonchnoma" | "qonuniy" /*person only*/ | "rahbar" /*company only*/; doc_no: string; doc_date: string /*YYYY-MM-DD*/ };
+// Art. 29: when a vakil signs, the agreement also names the vakil in full with a residence address.
+type Signatory = { full_name: string; address: string; representative: { full_name: string; address: string } | null };
 // Art. 19, 20: the written procedure agreement. A fixed template (not AI). While a mediator is only proposed it is a
 // preview (`draft: true`, start = now); the respondent's confirmation freezes it and starts the 30-day term (Art. 23).
 type Procedure = { title: string; language: Lang; started_at: string; deadline: string; clauses: { title: string; body: string }[];
@@ -89,7 +96,7 @@ type Payment = { fee_uzs: number; commission_uzs: number; mediator_payout_uzs: n
 | `PATCH /api/auth/me` | token | `{ phone }` → `User & { phone }`; creates the profile for admin-made users. 400 `{detail:"Telefon raqamini toʻgʻri kiriting"}` |
 | `GET /api/my-invites/` | token | → `{ code, claimant_name, dispute_type, status, invite_token, created_at }[]` (max 20): cases whose respondent phone matches the user's phone (last 9 digits), excluding the user's own. Phones are not verified yet (SMS: FT-1) |
 | `GET /api/cases/` | token | → `Case[]`, newest first, max 50. Claimant sees own cases, mediator sees assigned ones, admin sees all |
-| `POST /api/cases/` | token (claimant) | `{ description, dispute_type, region, amount_uzs, respondent, classification, comparison, invite_text, claimant_position? }` → `Case` (`status` = `invited` when `invite_text` is non-empty, else `new`; server makes `code` and `invite_token`; adds event `created`, plus `invited` when invited) |
+| `POST /api/cases/` | token (claimant) | `{ description, dispute_type, region, amount_uzs, respondent, classification, comparison, invite_text, claimant_position?, on_behalf_of?: Behalf & { declaration: true } }` → `Case` (`status` = `invited` when `invite_text` is non-empty, else `new`; server makes `code` and `invite_token`; adds event `created`, plus `invited` when invited) |
 | `GET /api/cases/{id}/` | token | → `Case` |
 | `PATCH /api/cases/{id}/` | token | any of `status, classification, comparison, invite_text, claimant_position, brief, agreement, region, amount_uzs, respondent` → `Case`; setting `agreement` with `status:"agreed"` also sets `agreed_at`; each status change adds an event |
 | `POST /api/cases/{id}/book/` | token (the case's claimant) | `{ mediator_id, session_at, language? }` (`language` must be one of the mediator's; default `uz` if they have it) → `Case`. Only when `accepted`. **Proposes** the mediator (Art. 8, 22: the parties choose together): sets `proposed_mediator`/`proposed_session_at`, event `mediator_proposed`; status stays `accepted` until the respondent confirms |
@@ -146,7 +153,8 @@ type RoomParty = "claimant" | "respondent";
 type RoomMessage = { id: number; party: RoomParty; sender: "mediator" | RoomParty; text: string; at: string };
 type Meeting = { id: string; party: RoomParty; start: string; minutes: number; mode: "online" | "ofis"; place: string; note: string;
   status: "proposed" | "accepted" | "declined" | "cancelled" };
-type ApprovalState = { decision: "approved" | "changes"; comment: string; at: string; current: boolean; full_name: string; address: string } | null;
+type ApprovalState = { decision: "approved" | "changes"; comment: string; at: string; current: boolean; full_name: string; address: string;
+  rep_full_name: string; rep_address: string /*the vakil, "" when none*/ } | null;
 type Room = { case_id: string; code: string; status: CaseStatus; viewer: "mediator" | RoomParty;
   mediator: { name: string; registry_no: string } | null; names: Record<RoomParty, string>;
   threads: { party: RoomParty; name: string; unread: number; last: RoomMessage | null }[];
@@ -154,7 +162,8 @@ type Room = { case_id: string; code: string; status: CaseStatus; viewer: "mediat
   approvals: Record<RoomParty, ApprovalState>; payment: Payment | null;
   proposed_mediator: Mediator | null; proposed_session_at: string | null;
   procedure: Procedure | null; procedure_deadline: string | null; extended: boolean; extension_requested_by: "" | RoomParty;
-  termination_reason: string; signatories: Case["signatories"] };
+  termination_reason: string; signatories: Case["signatories"];
+  represented: { kind: Behalf["kind"]; name: string; representative: string } | null /*claimant side; no document or phone*/ };
 ```
 
 | Method and path | Who | Request → response |
@@ -164,7 +173,7 @@ type Room = { case_id: string; code: string; status: CaseStatus; viewer: "mediat
 | `POST /api/rooms/{case_id}/messages/` | same | `{ text, party? }` → `RoomMessage` |
 | `POST /api/rooms/{case_id}/meetings/` | mediator | `{ party, start, minutes (15–180), mode, place, note }` → `Meeting` (`proposed`). 409 when it overlaps any live meeting of this mediator: `{detail:"Bu vaqtda … bilan uchrashuv bor …"}` |
 | `POST /api/rooms/meetings/{id}/` | claimant: `{status:"accepted"\|"declined"}`; mediator: `{status:"cancelled"}` | → `Meeting` |
-| `POST /api/rooms/{case_id}/approve/` | claimant | `{ decision: "approved"\|"changes", comment?, full_name, address }` → `{ approvals }`. Approving needs the full name (surname, name, patronymic: 3+ words) and a residence or postal address (Art. 29), else 400 |
+| `POST /api/rooms/{case_id}/approve/` | claimant | `{ decision: "approved"\|"changes", comment?, full_name, address, rep_full_name?, rep_address? }` → `{ approvals }`. Approving needs the full name (surname, name, patronymic: 3+ words; a represented company: its name) and a residence or postal address (Art. 29), else 400. When the case has `on_behalf_of`, `rep_full_name` (3+ words) and `rep_address` are required too |
 | `POST /api/rooms/{case_id}/terminate/` | claimant (in `new/invited/accepted/scheduled`), the case's mediator (in `scheduled`) | `{ reason? }` → `Room`. Status → `terminated`. Money: kept for the mediator only if both halves were paid and an accepted meeting has already started; otherwise refunded |
 | `POST /api/rooms/{case_id}/refuse/` | the case's mediator | `{}` → `{ ok }`. Art. 9, 13, 28: like drop-mediator (full refund, room wiped, status → `accepted`), event `mediator_dropped_mediator` |
 | `POST /api/rooms/{case_id}/extend/` | claimant | `{}` → `Room`. Art. 23: the first call asks, the other party's call agrees and moves `procedure_deadline` by 30 days; once only |
