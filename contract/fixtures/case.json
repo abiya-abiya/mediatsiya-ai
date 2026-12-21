@@ -244,5 +244,6 @@
   "signatories": {
     "claimant": null,
     "respondent": null
-  }
+  },
+  "quote": null
 }

@@ -199,6 +199,33 @@ Rules:
 |---|---|---|
 | `POST /api/demo/reset/` | header `X-Demo-Key: <DEMO_RESET_KEY env>` | → `{ ok: true, cases: number }` (wipes cases and re-seeds) |
 
+## v1 demo: mediator quote, procedure terms, documents, SMS codes, notifications (additive)
+
+Docs `murosa-toliq.md` (02, 04, 06). OneID is not integrated; SMS has no provider, so `demo_code` comes back in the answer.
+
+- `Case.quote` and `Room.quote`: `null` or `{ fee_uzs, claimant_share_uzs, respondent_share_uzs, meeting_mode: "online"|"ofis"|"aralash",
+  signing: "birga"|"alohida", quoted_at, claimant_accepted_at, respondent_accepted_at }`. `fee_uzs: 0` = free, no payment.
+- Status stays `accepted` while: the respondent confirms the mediator → the mediator quotes → both accept the terms and pay.
+  The last of these makes the procedure agreement and moves the case to `scheduled` (30 days start).
+- Money: refund only when the mediator withdraws (`/rooms/{id}/refuse/`) or the procedure agreement was not made
+  (second share not paid in 7 days, or ended before `scheduled`). Otherwise a payout to the mediator, 10 % kept.
+- `scheduled → agreed` also needs a `signed_agreement` document.
+
+| Method and path | Auth | Request → response |
+|---|---|---|
+| `POST /api/rooms/{case_id}/quote/` | the case's mediator | `{fee_uzs, claimant_share_uzs?, meeting_mode, signing}` → Room |
+| `POST /api/rooms/{case_id}/procedure/` · `POST /api/rooms/t/{token}/procedure/` | claimant · respondent | `{}` → Room (accepts the terms) |
+| `GET/POST /api/rooms/{case_id}/documents/` · `…/t/{token}/documents/` | party or mediator | multipart `file` (PDF/JPG/PNG ≤ 10 MB) → `CaseDocument`; GET → list the viewer may see |
+| `GET /api/rooms/{case_id}/documents/{id}/` · `…/t/{token}/documents/{id}/` | same | → the file |
+| `POST /api/invite/{token}/send-code/` | public | → `{sent_to, demo_code}`; `respond` with `accept: true` then needs `code` |
+| `POST /api/auth/phone/send-code/` · `POST /api/auth/phone/verify/` | user | → `{sent_to, demo_code}` · `{code}` → `{phone_verified: true}`; `my-invites` needs a confirmed phone |
+| `GET/PATCH /api/auth/me/` | user | adds `phone_verified`, `consent_pd_at`, `consent_ai_at`; PATCH `{consent_ai: bool}` |
+| `POST /api/auth/register/` | public | adds `consent_pd: true` (required), `consent_ai: bool` |
+| `GET/POST /api/notifications/` | user | → `{unread, items: [{case_id, code, label, at, href, unread}]}`; POST marks read |
+| `GET /api/payouts/` | mediator | → `{total_uzs, items: [{code, case_id, amount_uzs, commission_uzs, reason, at}]}` |
+
+AI endpoints skip the model (fallback answer) when the signed-in user withdrew AI consent, or a visitor sends `ai_consent: false`.
+
 ## Fixtures
 
 `contract/fixtures/` holds one example response per shape. The frontend's mock mode serves them, and
