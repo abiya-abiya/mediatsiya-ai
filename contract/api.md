@@ -215,7 +215,7 @@ Docs `murosa-toliq.md` (02, 04, 06). OneID is not integrated; SMS has no provide
 |---|---|---|
 | `POST /api/rooms/{case_id}/quote/` | the case's mediator | `{fee_uzs, claimant_share_uzs?, meeting_mode, signing}` → Room |
 | `POST /api/rooms/{case_id}/procedure/` · `POST /api/rooms/t/{token}/procedure/` | claimant · respondent | `{}` → Room (accepts the terms) |
-| `GET/POST /api/rooms/{case_id}/documents/` · `…/t/{token}/documents/` | party or mediator | multipart `file` (PDF/JPG/PNG ≤ 10 MB) → `CaseDocument`; GET → list the viewer may see |
+| `GET/POST /api/rooms/{case_id}/documents/` · `…/t/{token}/documents/` | party or mediator | multipart `file` (PDF/JPG/PNG ≤ 5 MB) → `CaseDocument`; GET → list the viewer may see |
 | `GET /api/rooms/{case_id}/documents/{id}/` · `…/t/{token}/documents/{id}/` | same | → the file |
 | `POST /api/invite/{token}/send-code/` | public | → `{sent_to, demo_code}`; `respond` with `accept: true` then needs `code` |
 | `POST /api/auth/phone/send-code/` · `POST /api/auth/phone/verify/` | user | → `{sent_to, demo_code}` · `{code}` → `{phone_verified: true}`; `my-invites` needs a confirmed phone |
