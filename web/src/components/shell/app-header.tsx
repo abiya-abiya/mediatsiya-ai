@@ -8,6 +8,7 @@ import { cn } from "cn";
 import { Logo } from "@/components/brand/logo";
 import { Avatar } from "@/components/brand/bits";
 import { Button } from "@/components/ui/button";
+import { NotificationBell } from "./notifications";
 import { logout, useUser } from "@/lib/auth";
 import { ROLE_HOME, ROLE_LABEL } from "@/lib/labels";
 import type { Role } from "@/lib/types";
@@ -53,6 +54,7 @@ export function UserMenu() {
   }
   return (
     <>
+      {user.role !== "admin" && <NotificationBell />}
       <Link href={ROLE_HOME[user.role]} aria-label="Kabinet" className="flex items-center gap-2.5 rounded-xl px-1.5 py-1 hover:bg-ink-wash">
         <Avatar name={user.name} className="size-9 text-xs" />
         <span className="hidden leading-tight sm:block">

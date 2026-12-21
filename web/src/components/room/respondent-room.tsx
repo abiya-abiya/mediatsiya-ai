@@ -3,7 +3,9 @@
 import { Check, CircleSlash, FileDown, Hourglass, Scale, X } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { DocumentsCard } from "@/components/case/documents";
 import { PaymentCard } from "@/components/case/payment";
+import { TermsStep } from "@/components/case/terms";
 import { ProcedureDoc, TermCard, TerminateButton } from "@/components/case/procedure";
 import { MediatorCard } from "@/components/mediators/booking";
 import { Button } from "@/components/ui/button";
@@ -20,7 +22,7 @@ import { RoomTabs } from "./tabs";
 export function RespondentRoom({ token }: { token: string }) {
   const target = { kind: "token" as const, token };
   const { data: room, mutate } = useRoom(target);
-  const [tab, setTab] = useState<"chat" | "uchrashuv" | "kelishuv">("chat");
+  const [tab, setTab] = useState<"chat" | "uchrashuv" | "kelishuv" | "hujjat">("chat");
   const [busy, setBusy] = useState(false);
 
   async function act(path: string, body: object, done: string) {
@@ -72,7 +74,8 @@ export function RespondentRoom({ token }: { token: string }) {
           </div>
         )}
         <p className="mt-4 text-sm text-ink-soft">
-          «Roziman» tugmasi bilan mediatorni va yuqoridagi tartib-taomil kelishuvini tasdiqlaysiz: mediatsiya shu kundan boshlanadi (19-modda).
+          Tasdiqlasangiz, mediator ishni oladi va shu ish uchun yakuniy narx, uchrashuv shakli va kelishuvni imzolash usulini aytadi. Mediatsiya ikkala
+          taraf bu shartlarni qabul qilgach boshlanadi (19-modda).
         </p>
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
           <Button variant="accord" size="lg" disabled={busy} onClick={() => void act("mediator/", { mediator_id: m.id, accept: true }, "Mediator tasdiqlandi")}>
@@ -101,6 +104,60 @@ export function RespondentRoom({ token }: { token: string }) {
     );
   }
 
+  const drop = (
+    <button
+      type="button"
+      disabled={busy}
+      className="mt-1 text-sm font-medium text-ink-soft underline decoration-rule hover:text-ink"
+      onClick={() => {
+        const money =
+          room.status === "scheduled" && room.payment
+            ? "Haq jarayon uchun toʻlangan: pul qaytmaydi, mediatorga oʻtkaziladi (28-modda)."
+            : "Mediatsiya hali boshlanmagan: toʻlangan ulush boʻlsa, qaytariladi.";
+        if (window.confirm(`Mediatordan voz kechasizmi? ${money} Yozishmalar va uchrashuvlar oʻchiriladi.`)) void act("drop-mediator/", {}, "Mediatordan voz kechildi");
+      }}
+    >
+      Mediatordan voz kechish
+    </button>
+  );
+
+  if (room.status === "accepted") {
+    return (
+      <div className="mt-2">
+        <p className="text-xs font-semibold tracking-[0.14em] text-accord uppercase">Mediatsiya · {room.code}</p>
+        <h1 className="mt-1.5 text-[1.6rem] leading-tight font-semibold text-ink">
+          {room.quote ? "Mediatorning shartlari" : "Mediator shartlarini aytishi kutilmoqda"}
+        </h1>
+        <p className="mt-1 flex items-center gap-1.5 text-sm text-ink-soft">
+          <Scale className="size-4 text-accord" /> {room.mediator.name} · reyestr {room.mediator.registry_no}
+        </p>
+        <div className="mt-4">
+          {room.quote ? (
+            <TermsStep
+              quote={room.quote}
+              procedure={room.procedure}
+              payment={room.payment}
+              party="respondent"
+              target={target}
+              mediatorName={room.mediator.name}
+              onChange={() => void mutate()}
+            />
+          ) : (
+            <p className="sheet flex items-start gap-3 p-5 leading-relaxed text-ink-soft">
+              <Hourglass className="mt-0.5 size-5 shrink-0 text-[#7a4f12]" />
+              Siz mediatorni tasdiqladingiz. Mediator ishni oladi va shu ish uchun yakuniy narx, uchrashuv shakli va kelishuvni imzolash usulini aytadi. Shundan
+              soʻng ularni shu yerda qabul qilasiz.
+            </p>
+          )}
+        </div>
+        <div className="mt-3 flex flex-wrap gap-x-4">
+          {drop}
+          <TerminateButton target={target} who="party" onDone={() => void mutate()} className="mt-1" />
+        </div>
+      </div>
+    );
+  }
+
   const agreed = room.status === "agreed" || room.status === "closed";
   const needsApproval = !!room.agreement && !agreed && !room.approvals.respondent?.current;
   return (
@@ -117,19 +174,7 @@ export function RespondentRoom({ token }: { token: string }) {
         </div>
       )}
       {room.status === "scheduled" && <TerminateButton target={target} who="party" onDone={() => void mutate()} className="mt-2 mr-4" />}
-      {room.status === "scheduled" && (
-        <button
-          type="button"
-          disabled={busy}
-          className="mt-1 text-sm font-medium text-ink-soft underline decoration-rule hover:text-ink"
-          onClick={() => {
-            if (window.confirm("Mediatordan voz kechasizmi? Toʻlangan pul qaytariladi, yozishmalar va uchrashuvlar oʻchiriladi."))
-              void act("drop-mediator/", {}, "Mediatordan voz kechildi");
-          }}
-        >
-          Mediatordan voz kechish
-        </button>
-      )}
+      {room.status === "scheduled" && drop}
       {room.payment && !room.payment.respondent_paid_at && (
         <div className="mt-5">
           <PaymentCard payment={room.payment} party="respondent" target={target} onPaid={() => void mutate()} />
@@ -144,6 +189,7 @@ export function RespondentRoom({ token }: { token: string }) {
             { value: "chat", label: "Suhbat", badge: room.threads[0]?.unread },
             { value: "uchrashuv", label: "Uchrashuvlar", badge: room.meetings.filter((m) => m.status === "proposed").length },
             { value: "kelishuv", label: "Kelishuv", badge: needsApproval ? 1 : 0 },
+            { value: "hujjat", label: "Hujjatlar" },
           ]}
         />
       </div>
@@ -152,6 +198,7 @@ export function RespondentRoom({ token }: { token: string }) {
           <ChatPanel target={target} party="respondent" me="respondent" title={room.mediator.name} subtitle="Mediator · maxfiy suhbat" className="h-[520px]" />
         )}
         {tab === "uchrashuv" && <MeetingsPanel room={room} target={target} onChange={() => void mutate()} />}
+        {tab === "hujjat" && <DocumentsCard target={target} canUpload={!agreed} />}
         {tab === "kelishuv" && (
           <div className="space-y-3">
             <PartyApproval room={room} target={target} party="respondent" onChange={() => void mutate()} />

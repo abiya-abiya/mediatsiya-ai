@@ -61,6 +61,7 @@ class CaseSerializer(serializers.ModelSerializer):
     payment = serializers.SerializerMethodField()
     procedure = serializers.SerializerMethodField()
     signatories = serializers.SerializerMethodField()
+    quote = serializers.SerializerMethodField()
 
     class Meta:
         model = Case
@@ -70,7 +71,7 @@ class CaseSerializer(serializers.ModelSerializer):
             "respondent_position", "brief", "mediator", "session_at", "agreement", "agreed_at", "events",
             "created_at", "updated_at", "review", "payment",
             "proposed_mediator", "proposed_session_at", "procedure", "procedure_deadline", "extended",
-            "extension_requested_by", "termination_reason", "signatories",
+            "extension_requested_by", "termination_reason", "signatories", "quote",
         ]
         read_only_fields = [
             "id", "code", "invite_token", "respondent_position", "session_at", "agreed_at", "created_at",
@@ -92,6 +93,9 @@ class CaseSerializer(serializers.ModelSerializer):
 
     def get_procedure(self, case):
         return case.procedure or preview(case)
+
+    def get_quote(self, case):
+        return case.quote()
 
     def get_signatories(self, case):
         return signatories(case)

@@ -5,6 +5,7 @@ import { motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { cn } from "cn";
+import { EnforcementNote } from "@/components/case/agreement";
 import { Button } from "@/components/ui/button";
 import { errorText } from "@/lib/api";
 import { PARTY_TITLE, roomApi, type RoomTarget } from "@/lib/rooms";
@@ -106,7 +107,12 @@ export function PartyApproval({ room, target, party, onChange }: { room: Room; t
         </ol>
       </div>
       {agreed ? (
-        <p className="rounded-xl bg-accord-tint px-4 py-3 font-medium text-accord-strong">Kelishuv ikkala tomon tasdigʻi bilan muhrlandi.</p>
+        <>
+          <p className="rounded-xl bg-accord-tint px-4 py-3 font-medium text-accord-strong">
+            Kelishuv taraflar imzosi va mediator tasdigʻi bilan muhrlandi. Imzolangan nusxa «Hujjatlar» boʻlimida.
+          </p>
+          <EnforcementNote />
+        </>
       ) : mine?.current && mine.decision === "approved" ? (
         <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex items-center gap-2 rounded-xl bg-accord-tint px-4 py-3 font-medium text-accord-strong">
           <CheckCircle2 className="size-5" /> Siz tasdiqladingiz. Ikkinchi tomon tasdiqlagach, mediator kelishuvni muhrlaydi.

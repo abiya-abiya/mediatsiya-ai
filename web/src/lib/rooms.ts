@@ -7,7 +7,7 @@ import type { Meeting, Room, RoomMessage, RoomParty } from "./types";
 /** Who is talking to the room API: a signed-in user by case id, or the respondent by invite token. */
 export type RoomTarget = { kind: "case"; id: string } | { kind: "token"; token: string };
 
-function base(t: RoomTarget) {
+export function base(t: RoomTarget) {
   return t.kind === "case" ? `/rooms/${t.id}/` : `/rooms/t/${t.token}/`;
 }
 

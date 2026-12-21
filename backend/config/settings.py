@@ -90,6 +90,10 @@ USE_TZ = True
 STATIC_URL = "/admin/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 
+# Uploaded case documents: private, never served by URL, only through the room API (rooms.views.document_file)
+MEDIA_ROOT = BASE_DIR / "media"
+DATA_UPLOAD_MAX_MEMORY_SIZE = 11 * 1024 * 1024
+
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 REST_FRAMEWORK = {

@@ -140,7 +140,9 @@ function NewMeeting({ room, target, onDone }: { room: Room; target: RoomTarget; 
   const [day, setDay] = useState(0);
   const [slot, setSlot] = useState<number | null>(null);
   const [minutes, setMinutes] = useState(45);
-  const [mode, setMode] = useState<"online" | "ofis">("online");
+  // FT-11: only the forms the parties accepted in the procedure agreement
+  const modes: ("online" | "ofis")[] = room.quote?.meeting_mode === "online" ? ["online"] : room.quote?.meeting_mode === "ofis" ? ["ofis"] : ["online", "ofis"];
+  const [mode, setMode] = useState<"online" | "ofis">(modes[0]);
   const [place, setPlace] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -269,7 +271,7 @@ function NewMeeting({ room, target, onDone }: { room: Room; target: RoomTarget; 
           <div>
             <p className="mb-2 text-sm font-semibold text-ink">Shakl</p>
             <div className="flex gap-1.5">
-              {(["online", "ofis"] as const).map((m) => (
+              {modes.map((m) => (
                 <button
                   key={m}
                   type="button"

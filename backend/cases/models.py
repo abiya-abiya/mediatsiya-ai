@@ -92,7 +92,14 @@ class Case(models.Model):
     extension_requested_by = models.CharField("Muddat uzaytirishni soʻragan", max_length=12, blank=True)
     extended = models.BooleanField("Muddat uzaytirilgan", default=False)
     termination_reason = models.CharField("Tugatish sababi", max_length=300, blank=True)
-    fee_uzs = models.PositiveIntegerField("Mediator haqi (soʻm)", null=True, blank=True)  # snapshot at booking
+    fee_uzs = models.PositiveIntegerField("Mediator haqi (soʻm)", null=True, blank=True)  # the mediator's quote; 0 = free
+    # Steps inside "Rozi" (docs 04): the mediator takes the case and quotes, both parties accept the procedure terms and pay.
+    quoted_at = models.DateTimeField("Mediator narx aytdi", null=True, blank=True)
+    claimant_share_uzs = models.PositiveIntegerField("Murojaatchi ulushi (soʻm)", null=True, blank=True)  # null = equal (Art. 28)
+    meeting_mode = models.CharField("Uchrashuv shakli", max_length=8, blank=True)  # online | ofis | aralash
+    signing = models.CharField("Kelishuvni imzolash usuli", max_length=10, blank=True)  # birga | alohida
+    claimant_accepted_at = models.DateTimeField("Murojaatchi shartlarni qabul qildi", null=True, blank=True)
+    respondent_accepted_at = models.DateTimeField("Ikkinchi tomon shartlarni qabul qildi", null=True, blank=True)
     claimant_paid_at = models.DateTimeField("Murojaatchi toʻladi", null=True, blank=True)
     respondent_paid_at = models.DateTimeField("Ikkinchi tomon toʻladi", null=True, blank=True)
     agreed_at = models.DateTimeField("Kelishuv sanasi", null=True, blank=True)
@@ -117,22 +124,57 @@ class Case(models.Model):
             return f"{self.on_behalf_of['name']} (vakili: {self.account_name()})"
         return self.account_name()
 
+    def shares(self) -> tuple[int, int]:
+        """Art. 28: equal by default, the odd soʻm goes to the claimant; the parties may agree otherwise."""
+        fee = self.fee_uzs or 0
+        mine = fee - fee // 2 if self.claimant_share_uzs is None else self.claimant_share_uzs
+        return mine, fee - mine
+
     def payment(self):
-        """Escrow view of the mediator fee: split 50/50, the odd soʻm goes to the claimant."""
+        """Escrow view of the mediator fee. None while there is no quote or the mediation is free."""
         if not self.fee_uzs:
             return None
-        both = bool(self.claimant_paid_at and self.respondent_paid_at)
+        claimant, respondent = self.shares()
         commission = round(self.fee_uzs * COMMISSION_RATE)
+        both = bool(self.claimant_paid_at and self.respondent_paid_at)
+        released = any(p.mediator_id == self.mediator_id for p in self.payouts.all())
         return {
             "fee_uzs": self.fee_uzs,
             "commission_uzs": commission,
             "mediator_payout_uzs": self.fee_uzs - commission,
-            "claimant_share_uzs": self.fee_uzs - self.fee_uzs // 2,
-            "respondent_share_uzs": self.fee_uzs // 2,
+            "claimant_share_uzs": claimant,
+            "respondent_share_uzs": respondent,
             "claimant_paid_at": self.claimant_paid_at,
             "respondent_paid_at": self.respondent_paid_at,
-            "status": ("released" if self.status in ("agreed", "closed", "terminated") else "held") if both else "pending",
+            "status": "released" if released else "held" if both else "pending",
         }
+
+    def quote(self):
+        """The mediator's terms for this case and who accepted them; None before the mediator quoted."""
+        if not self.quoted_at:
+            return None
+        claimant, respondent = self.shares()
+        return {
+            "fee_uzs": self.fee_uzs, "claimant_share_uzs": claimant, "respondent_share_uzs": respondent,
+            "meeting_mode": self.meeting_mode, "signing": self.signing, "quoted_at": self.quoted_at,
+            "claimant_accepted_at": self.claimant_accepted_at, "respondent_accepted_at": self.respondent_accepted_at,
+        }
+
+
+class Payout(models.Model):
+    """Money moved from escrow to the mediator (Art. 28): once per case and mediator, commission always kept."""
+
+    case = models.ForeignKey(Case, on_delete=models.CASCADE, related_name="payouts")
+    mediator = models.ForeignKey("mediators.Mediator", on_delete=models.CASCADE, related_name="payouts")
+    amount_uzs = models.PositiveIntegerField("Mediatorga")
+    commission_uzs = models.PositiveIntegerField("Komissiya")
+    reason = models.CharField("Sabab", max_length=20)  # agreed | terminated | dropped | expired
+    at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        unique_together = [("case", "mediator")]
+        verbose_name = "Mediatorga oʻtkazma"
+        verbose_name_plural = "Mediatorga oʻtkazmalar"
 
 
 class CaseEvent(models.Model):

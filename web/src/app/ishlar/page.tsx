@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import useSWR from "swr";
 import { CaseCard } from "@/components/case/parts";
 import { AppShell } from "@/components/shell/app-header";
+import { ConsentCard, PhoneVerify } from "@/components/shell/consent";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api, errorText } from "@/lib/api";
@@ -60,6 +61,9 @@ function List() {
           <CaseCard key={c.id} item={c} href={`/ishlar/${c.id}`} index={i} />
         ))}
       </div>
+      <div className="mt-8">
+        <ConsentCard />
+      </div>
     </div>
   );
 }
@@ -67,7 +71,7 @@ function List() {
 /** Invitations where someone named this user's phone as the other party. */
 function Invites() {
   const { data: me, mutate: refreshMe } = useSWR<Me>("/auth/me/", (p: string) => api<Me>(p));
-  const { data, mutate } = useSWR<MyInvite[]>(me?.phone ? "/my-invites/" : null, (p: string) => api<MyInvite[]>(p), { refreshInterval: 10000 });
+  const { data, mutate } = useSWR<MyInvite[]>(me?.phone_verified ? "/my-invites/" : null, (p: string) => api<MyInvite[]>(p), { refreshInterval: 10000 });
   const [phone, setPhone] = useState("+998 ");
   const [busy, setBusy] = useState(false);
 
@@ -104,6 +108,25 @@ function Invites() {
             Saqlash
           </Button>
         </form>
+      </section>
+    );
+  }
+  if (!me.phone_verified) {
+    return (
+      <section className="sheet mb-6 p-5">
+        <h2 className="flex items-center gap-2 font-semibold text-ink">
+          <MailOpen className="size-5 text-accord" /> Sizga kelgan takliflar
+        </h2>
+        <p className="mt-1 text-sm text-ink-soft">
+          {me.phone} raqamiga kelgan takliflarni koʻrish uchun raqam sizniki ekanini SMS kod bilan tasdiqlang. Shunda boshqa odam sizning takliflaringizni ocha
+          olmaydi.
+        </p>
+        <PhoneVerify
+          onDone={() => {
+            void refreshMe();
+            void mutate();
+          }}
+        />
       </section>
     );
   }

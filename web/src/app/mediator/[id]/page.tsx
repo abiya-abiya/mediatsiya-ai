@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, FileDown, FileSignature, PenLine, Send, Sparkles, Stamp } from "lucide-react";
+import { ArrowLeft, FileDown, FileSignature, HandCoins, PenLine, Printer, Send, Sparkles, Stamp, Upload } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -16,13 +16,16 @@ import { MediatorInbox } from "@/components/room/inbox";
 import { MeetingsPanel } from "@/components/room/meetings";
 import { RoomTabs } from "@/components/room/tabs";
 import { BehalfCard, CaseHeader, PositionCard, Timeline } from "@/components/case/parts";
+import { DocumentList, DocumentsCard, uploadDocument, useDocuments } from "@/components/case/documents";
 import { MediatorPaymentCard } from "@/components/case/payment";
+import { MODE_LABEL, QuoteFacts, SIGNING_LABEL } from "@/components/case/terms";
 import { ProcedureDoc, TermCard, TerminateButton } from "@/components/case/procedure";
 import { AppShell } from "@/components/shell/app-header";
 import { Button } from "@/components/ui/button";
-import { api, errorText } from "@/lib/api";
+import { api, ApiError, errorText } from "@/lib/api";
+import { som } from "@/lib/format";
 import { useRoom } from "@/lib/rooms";
-import type { Agreement, Brief, Case } from "@/lib/types";
+import type { Agreement, Brief, Case, Quote } from "@/lib/types";
 
 export default function MediatorCasePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -56,7 +59,9 @@ function Workspace({ id }: { id: string }) {
   const [form, setForm] = useState<Record<FieldKey, string>>(EMPTY);
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState<Tab>("ish");
-  const { data: room, mutate: refreshRoom } = useRoom(c?.mediator ? { kind: "case", id } : null);
+  const { data: room, mutate: refreshRoom } = useRoom(c?.mediator && c.status !== "accepted" ? { kind: "case", id } : null);
+  const { data: docs, mutate: refreshDocs } = useDocuments(c?.mediator ? { kind: "case", id } : null);
+  const [uploading, setUploading] = useState(false);
 
   if (!c) return <div className="h-64 animate-pulse rounded-2xl bg-muted" />;
   const brief = c.brief ?? pendingBrief;
@@ -139,8 +144,23 @@ function Workspace({ id }: { id: string }) {
     }
   }
 
+  async function uploadSigned(file: File | undefined) {
+    if (!file) return;
+    setUploading(true);
+    try {
+      await uploadDocument({ kind: "case", id }, file);
+      toast.success("Imzolangan nusxa yuklandi");
+      void refreshDocs();
+      void mutate();
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.detail : e instanceof Error ? e.message : errorText(e));
+    } finally {
+      setUploading(false);
+    }
+  }
+
   async function refuse() {
-    if (!window.confirm("Ishni rad etasizmi? Taraflar toʻlagan pul toʻliq qaytariladi, ish sizning roʻyxatingizdan chiqadi.")) return;
+    if (!window.confirm("Ishni rad etasizmi? Taraflar toʻlagan pul boʻlsa, toʻliq qaytariladi (28-modda), ish sizning roʻyxatingizdan chiqadi.")) return;
     try {
       await api(`/rooms/${id}/refuse/`, { body: {} });
       toast.success("Ish rad etildi, taraflar boshqa mediator tanlaydi");
@@ -155,6 +175,7 @@ function Workspace({ id }: { id: string }) {
   const bothApproved = !!room && (["claimant", "respondent"] as const).every((p) => room.approvals[p]?.current && room.approvals[p]?.decision === "approved");
   const unread = room?.threads.reduce((n, t) => n + t.unread, 0) ?? 0;
   const pending = room?.meetings.filter((m) => m.status === "proposed").length ?? 0;
+  const signed = (docs ?? []).filter((d) => d.kind === "signed_agreement");
 
   return (
     <div>
@@ -190,6 +211,9 @@ function Workspace({ id }: { id: string }) {
 
       <div className={cn("mt-8 grid gap-6 lg:grid-cols-[1.5fr_1fr]", room && tab !== "ish" && "hidden")}>
         <div className="space-y-6">
+          {/* 0. Docs 04: the mediator takes the case and names the final terms, or declines it */}
+          {c.status === "accepted" && <QuoteStep c={c} onDone={(u) => void mutate(u, { revalidate: false })} />}
+
           {/* 1. The agreement, written by the mediator (open from the start, nothing to unlock) */}
           {c.status === "scheduled" && stage !== "sealing" && (!draftSent || stage === "editing") && (
             <section className="sheet p-5 sm:p-6">
@@ -246,6 +270,36 @@ function Workspace({ id }: { id: string }) {
                   ))}
                 </ol>
               </div>
+              {bothApproved && (
+                <div className="mt-5 rounded-xl border border-accord/30 bg-accord-tint/50 p-4">
+                  <p className="font-semibold text-ink">Imzolash (29-modda)</p>
+                  <ol className="mt-2 space-y-1.5 text-sm text-ink">
+                    <li>
+                      1. Kelishuvni chop eting: taraflar imzolaydi ({c.quote ? SIGNING_LABEL[c.quote.signing].toLowerCase() : "kelishilgan usulda"}), siz tasdiqlaysiz.
+                    </li>
+                    <li>2. Imzolangan nusxaning skanini yoki rasmini yuklang (PDF, JPG, PNG, 10 MB gacha).</li>
+                    <li>3. Kelishuvni muhrlang: ish «Kelishuv» holatiga oʻtadi.</li>
+                  </ol>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Button asChild size="sm" variant="outline">
+                      <Link href={`/ishlar/${c.id}/kelishuv`} target="_blank">
+                        <Printer className="size-4" /> Chop etish uchun PDF
+                      </Link>
+                    </Button>
+                    <label className="inline-flex">
+                      <input type="file" accept="application/pdf,image/jpeg,image/png" className="hidden" onChange={(e) => void uploadSigned(e.target.files?.[0])} />
+                      <span className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-rule bg-white px-3 text-sm font-medium text-ink hover:bg-ink-wash">
+                        <Upload className="size-4" /> {uploading ? "Yuklanmoqda…" : "Imzolangan nusxani yuklash"}
+                      </span>
+                    </label>
+                  </div>
+                  {signed.length > 0 && (
+                    <div className="mt-3">
+                      <DocumentList docs={signed} target={{ kind: "case", id }} />
+                    </div>
+                  )}
+                </div>
+              )}
               <div className="mt-5 flex flex-wrap justify-between gap-3">
                 <Button
                   variant="ghost"
@@ -253,8 +307,15 @@ function Workspace({ id }: { id: string }) {
                 >
                   <PenLine className="size-4" /> Loyihani tahrirlash
                 </Button>
-                <Button size="lg" variant="accord" disabled={busy || !bothApproved} onClick={seal} title={bothApproved ? undefined : "Ikkala tomon tasdiqlashi kerak"}>
-                  <Stamp className="size-5" /> {busy ? "Saqlanmoqda…" : bothApproved ? "Yakunlash va muhrlash" : "Tasdiqlar kutilmoqda"}
+                <Button
+                  size="lg"
+                  variant="accord"
+                  disabled={busy || !bothApproved || !signed.length}
+                  onClick={seal}
+                  title={bothApproved ? (signed.length ? undefined : "Imzolangan nusxani yuklang") : "Ikkala tomon tasdiqlashi kerak"}
+                >
+                  <Stamp className="size-5" />{" "}
+                  {busy ? "Saqlanmoqda…" : !bothApproved ? "Tasdiqlar kutilmoqda" : signed.length ? "Yakunlash va muhrlash" : "Imzolangan nusxa kutilmoqda"}
                 </Button>
               </div>
             </section>
@@ -320,7 +381,7 @@ function Workspace({ id }: { id: string }) {
             </p>
           )}
           {c.status === "scheduled" && <TermCard room={c} />}
-          {c.status === "scheduled" && (
+          {(c.status === "scheduled" || c.status === "accepted") && (
             <div className="sheet space-y-2 p-5">
               <p className="text-sm text-ink-soft">
                 Mustaqilligingiz yoki xolisligingizga taʼsir qiluvchi holat boʻlsa (masalan, taraflardan biri bilan qarindoshlik), ishni rad etishingiz shart (9, 25-moddalar).
@@ -328,19 +389,162 @@ function Workspace({ id }: { id: string }) {
               </p>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                 <Button size="sm" variant="outline" onClick={refuse}>
-                  Ishni rad etish
+                  {c.status === "accepted" ? "Ishni olmayman (rad etish)" : "Ishdan bosh tortish"}
                 </Button>
-                <TerminateButton target={{ kind: "case", id }} who="mediator" onDone={() => void mutate()} />
+                {c.status === "scheduled" && <TerminateButton target={{ kind: "case", id }} who="mediator" onDone={() => void mutate()} />}
               </div>
             </div>
           )}
           {c.on_behalf_of && <BehalfCard data={c.on_behalf_of} />}
           {c.payment && <MediatorPaymentCard payment={c.payment} />}
+          {c.mediator && c.status !== "accepted" && <DocumentsCard target={{ kind: "case", id }} canUpload={false} />}
           <section className={cn("sheet p-5")}>
             <h2 className="mb-4 text-lg font-semibold text-ink">Jarayon</h2>
             <Timeline events={c.events} />
           </section>
         </aside>
+      </div>
+    </div>
+  );
+}
+
+const MODES: Quote["meeting_mode"][] = ["online", "ofis", "aralash"];
+const SIGNINGS: Quote["signing"][] = ["alohida", "birga"];
+
+/** Docs 02, "Toʻlov qoidalari": the catalog price is only a start; the mediator names the price for this case
+ * (0 = free), the shares (equal unless the parties agreed otherwise, Art. 28), the meeting form and how to sign. */
+function QuoteStep({ c, onDone }: { c: Case; onDone: (c: Case) => void }) {
+  const q = c.quote;
+  const paidAny = !!(c.payment?.claimant_paid_at || c.payment?.respondent_paid_at);
+  const [editing, setEditing] = useState(!q);
+  const [fee, setFee] = useState(String(q?.fee_uzs ?? c.mediator?.price_uzs ?? 0));
+  const [custom, setCustom] = useState(!!q && q.fee_uzs > 0 && q.claimant_share_uzs - q.respondent_share_uzs > 1);
+  const [share, setShare] = useState(String(q?.claimant_share_uzs ?? ""));
+  const [mode, setMode] = useState<Quote["meeting_mode"]>(q?.meeting_mode ?? "aralash");
+  const [signing, setSigning] = useState<Quote["signing"]>(q?.signing ?? "alohida");
+  const [busy, setBusy] = useState(false);
+  const n = Number(fee || 0);
+  const equal = n - Math.floor(n / 2);
+
+  async function send() {
+    setBusy(true);
+    try {
+      await api(`/rooms/${c.id}/quote/`, { body: { fee_uzs: n, claimant_share_uzs: custom && n ? Number(share || 0) : null, meeting_mode: mode, signing } });
+      onDone(await api<Case>(`/cases/${c.id}/`));
+      setEditing(false);
+      toast.success("Shartlar taraflarga yuborildi");
+    } catch (e) {
+      toast.error(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (q && !editing) {
+    const who = (t: string | null) => (t ? "qabul qildi" : "kutilmoqda");
+    return (
+      <section className="sheet p-5 sm:p-6">
+        <h2 className="flex items-center gap-2.5 text-xl font-semibold text-ink">
+          <HandCoins className="size-5 text-accord" /> Shartlaringiz taraflarda
+        </h2>
+        <p className="mt-1 text-sm text-ink-soft">
+          Ikkala taraf tartib-taomil kelishuvini qabul qilib, ulushini toʻlagach, mediatsiya boshlanadi va suhbat hamda uchrashuvlar ochiladi.
+        </p>
+        <div className="mt-4">
+          <QuoteFacts q={q} />
+        </div>
+        <ul className="mt-4 grid gap-1 text-sm text-ink">
+          <li>
+            Murojaatchi: {who(q.claimant_accepted_at)}
+            {q.fee_uzs > 0 && `, ${c.payment?.claimant_paid_at ? "toʻladi" : "toʻlamagan"}`}
+          </li>
+          <li>
+            Ikkinchi tomon: {who(q.respondent_accepted_at)}
+            {q.fee_uzs > 0 && `, ${c.payment?.respondent_paid_at ? "toʻladi" : "toʻlamagan"}`}
+          </li>
+        </ul>
+        {!paidAny && (
+          <Button className="mt-4" size="sm" variant="ghost" onClick={() => setEditing(true)}>
+            <PenLine className="size-4" /> Shartlarni oʻzgartirish
+          </Button>
+        )}
+      </section>
+    );
+  }
+
+  return (
+    <section className="sheet p-5 sm:p-6">
+      <h2 className="flex items-center gap-2.5 text-xl font-semibold text-ink">
+        <HandCoins className="size-5 text-accord" /> Ishni olish: shu ish uchun shartlar
+      </h2>
+      <p className="mt-1 text-sm text-ink-soft">
+        Taraflar sizni birgalikda tanladi (8, 22-moddalar). Shu ish uchun yakuniy narxni ayting: katalogdagi narx faqat boshlangʻich. Haq butun jarayon uchun
+        toʻlanadi, natijadan qatʼi nazar; 0 — tekin mediatsiya.
+      </p>
+      <div className="mt-5 grid gap-4 sm:grid-cols-2">
+        <label className="space-y-1.5 text-sm font-medium text-ink">
+          Mediator haqi, soʻm
+          <input
+            inputMode="numeric"
+            value={fee}
+            onChange={(e) => setFee(e.target.value.replace(/\D/g, "").slice(0, 8))}
+            className="h-11 w-full rounded-lg border border-input bg-white px-3 text-base tabular outline-none focus:border-accord"
+          />
+          <span className="block text-xs font-normal text-ink-soft">{n ? `${som(n)} · har tarafga ${som(equal)} va ${som(n - equal)}` : "Tekin mediatsiya: toʻlov bosqichi boʻlmaydi"}</span>
+        </label>
+        {n > 0 && (
+          <div className="space-y-1.5 text-sm font-medium text-ink">
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={custom} onChange={(e) => setCustom(e.target.checked)} className="size-4 accent-[var(--accord)]" />
+              Taraflar boshqa ulushga kelishgan
+            </label>
+            {custom && (
+              <input
+                inputMode="numeric"
+                placeholder="Murojaatchi ulushi, soʻm"
+                value={share}
+                onChange={(e) => setShare(e.target.value.replace(/\D/g, "").slice(0, 8))}
+                className="h-11 w-full rounded-lg border border-input bg-white px-3 text-base tabular outline-none focus:border-accord"
+              />
+            )}
+            {custom && share !== "" && Number(share) <= n && (
+              <span className="block text-xs font-normal text-ink-soft">Ikkinchi tomon: {som(n - Number(share))}</span>
+            )}
+          </div>
+        )}
+      </div>
+      <Chips label="Uchrashuv shakli" options={MODES.map((m) => ({ v: m, l: MODE_LABEL[m] }))} value={mode} onChange={setMode} />
+      <Chips label="Kelishuvni imzolash usuli" options={SIGNINGS.map((m) => ({ v: m, l: SIGNING_LABEL[m] }))} value={signing} onChange={setSigning} />
+      <div className="mt-5 flex flex-wrap justify-end gap-3">
+        {q && (
+          <Button variant="ghost" onClick={() => setEditing(false)}>
+            Bekor qilish
+          </Button>
+        )}
+        <Button size="lg" variant="accord" disabled={busy || (custom && n > 0 && (share === "" || Number(share) > n))} onClick={send}>
+          <Send className="size-5" /> {busy ? "Yuborilmoqda…" : "Ishni olaman va shartlarni yuboraman"}
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+function Chips<T extends string>({ label, options, value, onChange }: { label: string; options: { v: T; l: string }[]; value: T; onChange: (v: T) => void }) {
+  return (
+    <div className="mt-4">
+      <p className="mb-2 text-sm font-medium text-ink">{label}</p>
+      <div className="flex flex-wrap gap-1.5">
+        {options.map((o) => (
+          <button
+            key={o.v}
+            type="button"
+            aria-pressed={value === o.v}
+            onClick={() => onChange(o.v)}
+            className={cn("rounded-lg border px-3 py-1.5 text-sm", value === o.v ? "border-ink bg-ink text-white" : "border-rule bg-white text-ink hover:bg-ink-wash")}
+          >
+            {o.l}
+          </button>
+        ))}
       </div>
     </div>
   );

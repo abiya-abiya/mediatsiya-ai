@@ -16,7 +16,7 @@ from django.contrib.auth.hashers import make_password
 from django.db import transaction
 
 from accounts.models import Profile
-from cases.models import Case, CaseEvent, Region
+from cases.models import COMMISSION_RATE, Case, CaseEvent, Payout, Region
 from cases.procedure import terms
 from rooms.logic import agreement_hash
 from rooms.models import Approval
@@ -150,7 +150,7 @@ def seed(wipe: bool = False) -> int:
     # Agreed cases are more likely earlier (they had time to finish): sort so late-November rows lean open.
     kinds.sort(key=lambda k: (not k[1]) and rng.random() < 0.35)
 
-    codes = [n for n in range(1, 279) if n not in (41, 42)]
+    codes = [n for n in range(1, 280) if n not in (41, 42, 43)]
     events: list[CaseEvent] = []
     cases: list[Case] = []
     for i, ((dtype, is_agreed), region, month) in enumerate(zip(kinds, regions, months)):
@@ -166,8 +166,9 @@ def seed(wipe: bool = False) -> int:
             days = rng.choice([3, 5, 6, 7, 8, 9, 10, 11, 12, 14, 16, 18])
             c.status, c.mediator, c.agreed_at = "agreed", mediator, created + timedelta(days=days, hours=rng.randint(1, 6))
             c.session_at = c.agreed_at - timedelta(hours=2)
-            c.fee_uzs = mediator.price_uzs  # finished cases: both halves paid, escrow released
+            c.fee_uzs = mediator.price_uzs  # finished cases: both halves paid, escrow released (Payout below)
             c.claimant_paid_at = c.respondent_paid_at = c.session_at - timedelta(days=1)
+            c.quoted_at = c.claimant_accepted_at = c.respondent_accepted_at = c.claimant_paid_at
             c.agreement = {"title": f"Mediativ kelishuv № {c.code}", "clauses": [
                 {"title": "1. Tomonlar", "body": "Tomonlar mediator ishtirokida kelishuvga erishdilar."},
                 {"title": "2. Shartlar", "body": "Majburiyatlar kelishilgan jadval asosida bajariladi."}],
@@ -186,7 +187,9 @@ def seed(wipe: bool = False) -> int:
             else:
                 c.status, c.mediator = "scheduled", mediator
                 c.session_at = created + timedelta(days=rng.randint(2, 6))
-                c.fee_uzs = mediator.price_uzs
+                c.fee_uzs = mediator.price_uzs  # a running mediation: terms accepted, both shares paid, money held
+                c.quoted_at = c.claimant_accepted_at = c.respondent_accepted_at = created + timedelta(days=1)
+                c.claimant_paid_at = c.respondent_paid_at = created + timedelta(days=1)
                 steps += ["accepted", "scheduled"]
         c.classification = {"dispute_type": dtype, "mediable": True, "reason": "", "summary": SAMPLES[dtype], "amount_uzs": amount,
                             "confidence": 0.9, "source": "ai"}
@@ -206,7 +209,7 @@ def seed(wipe: bool = False) -> int:
                  description=base["description"], claimant=ariza, respondent_name=base["respondent"]["name"],
                  respondent_phone=base["respondent"]["phone"], classification=base["classification"], comparison=comparison_for(base["amount_uzs"]),
                  invite_text=base["invite_text"], claimant_position=base["claimant_position"], respondent_position=base["respondent_position"],
-                 mediator=m01, fee_uzs=m01.price_uzs, created_at=created)
+                 mediator=m01, fee_uzs=m01.price_uzs, meeting_mode="aralash", signing="alohida", created_at=created)
         if status == "agreed":
             c.brief = base["brief"]
             c.agreement = fx("agreement.json")
@@ -218,7 +221,9 @@ def seed(wipe: bool = False) -> int:
         else:
             c.invite_token = "demo-invite-0042"
             c.session_at = (now + timedelta(days=1)).replace(hour=10, minute=0, second=0, microsecond=0)
+            c.claimant_paid_at = c.respondent_paid_at = created + timedelta(hours=8)
             steps = ["created", "invited", "accepted", "scheduled"]
+        c.quoted_at = c.claimant_accepted_at = c.respondent_accepted_at = c.claimant_paid_at - timedelta(hours=1)
         # Art. 19, 20: the procedure agreement both parties consented to when the mediator was confirmed
         c.procedure = terms(c, m01, "uz", created + timedelta(hours=9 if status == "scheduled" else 60))
         c.procedure_deadline = datetime.fromisoformat(c.procedure["deadline"])
@@ -228,8 +233,30 @@ def seed(wipe: bool = False) -> int:
             events.append(CaseEvent(case=c, kind=s, label=EV[s], at=t))
             t = t + timedelta(hours=3 if status == "scheduled" else 30)
 
+    # Docs 04 "Rozi ichidagi qadamlar": the other party confirmed m-01, who now has to quote (mediator demo starts here)
+    c = Case(code="MD-2026-0043", status="accepted", dispute_type="mehnat", region="toshkent-sh", amount_uzs=7_200_000,
+             description="Ish beruvchi oxirgi uch oylik ish haqimni (jami 7,2 mln soʻm) bermayapti, ishdan boʻshatilganimdan keyin ham hisob-kitob qilinmadi.",
+             claimant=ariza, respondent_name="Sardor Nazarov", respondent_phone="+998901112244", comparison=comparison_for(7_200_000),
+             invite_text="Assalomu alaykum. Ish haqi boʻyicha masalani mediator yordamida tinch hal qilishni taklif qilaman.",
+             invite_token="demo-invite-0043", mediator=m01, session_at=(now + timedelta(days=2)).replace(hour=15, minute=0, second=0, microsecond=0),
+             proposed_language="uz", created_at=now - timedelta(days=2))
+    c.classification = {"dispute_type": "mehnat", "mediable": True, "reason": "", "summary": "Uch oylik ish haqi toʻlanmagan.", "amount_uzs": 7_200_000,
+                        "confidence": 0.9, "source": "ai"}
+    cases.append(c)
+    for i, s in enumerate(["created", "invited", "accepted", "mediator_proposed", "mediator_confirmed"]):
+        label = {"mediator_proposed": "Murojaatchi mediatorni taklif qildi",
+                 "mediator_confirmed": "Ikkinchi tomon mediatorni tasdiqladi, mediator shartlarni aytishi kutilmoqda"}.get(s) or EV[s]
+        events.append(CaseEvent(case=c, kind=s, label=label, at=c.created_at + timedelta(hours=4 * i)))
+
     Case.objects.bulk_create(cases)
     CaseEvent.objects.bulk_create(events)
+    # Art. 28: every sealed case already paid its mediator, minus the platform commission
+    payouts = []
+    for c in cases:
+        if c.status == "agreed" and c.fee_uzs:
+            commission = round(c.fee_uzs * COMMISSION_RATE)
+            payouts.append(Payout(case=c, mediator=c.mediator, amount_uzs=c.fee_uzs - commission, commission_uzs=commission, reason="agreed", at=c.agreed_at))
+    Payout.objects.bulk_create(payouts)
     # Art. 29: the sealed showcase agreement names both parties in full, with addresses
     sealed = next(c for c in cases if c.code == "MD-2026-0041")
     for party, full_name, address in (

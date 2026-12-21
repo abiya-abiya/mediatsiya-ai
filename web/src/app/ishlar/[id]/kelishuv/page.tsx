@@ -27,6 +27,7 @@ function Doc({ id }: { id: string }) {
   const { user } = useUser();
   if (!c) return <div className="h-96 animate-pulse rounded-2xl bg-muted" />;
   if (!c.agreement) return <p className="text-ink-soft">Bu ish boʻyicha kelishuv hali tuzilmagan.</p>;
+  const sealed = c.status === "agreed" || c.status === "closed";
   const back = user?.role === "mediator" ? `/mediator/${c.id}` : `/ishlar/${c.id}`;
   return (
     <div>
@@ -35,10 +36,15 @@ function Doc({ id }: { id: string }) {
           <ArrowLeft className="size-4" /> Ishga qaytish
         </Link>
         <Button variant="accord" onClick={() => window.print()}>
-          <FileDown className="size-4" /> PDF yuklab olish
+          <FileDown className="size-4" /> {sealed ? "PDF yuklab olish" : "Chop etish (PDF)"}
         </Button>
       </div>
-      <AgreementDoc c={c} agreement={c.agreement} qr={`${origin}/ishlar/${c.id}`} />
+      {!sealed && (
+        <p className="no-print mb-4 rounded-xl bg-warn-tint px-4 py-3 text-sm text-ink">
+          Loyiha: kelishuv hali muhrlanmagan. Chop eting, taraflar imzolasin, mediator imzolangan nusxani yuklab muhrlaydi (29-modda).
+        </p>
+      )}
+      <AgreementDoc c={c} agreement={c.agreement} qr={`${origin}/ishlar/${c.id}`} stamped={sealed} />
       <p className="no-print mt-4 text-center text-sm text-ink-soft">Brauzer oynasida «PDF sifatida saqlash»ni tanlang.</p>
     </div>
   );

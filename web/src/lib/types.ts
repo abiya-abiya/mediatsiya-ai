@@ -112,7 +112,22 @@ export type Case = {
   payment: Payment | null;
   proposed_mediator: Mediator | null;
   proposed_session_at: string | null;
+  quote?: Quote | null;
 } & ProcedureState;
+/** The mediator's terms for one case (docs 04, steps inside "Rozi"); the mediation starts once both accepted and paid. */
+export type Quote = {
+  fee_uzs: number; // 0 = free mediation, no payment step
+  claimant_share_uzs: number;
+  respondent_share_uzs: number;
+  meeting_mode: "online" | "ofis" | "aralash";
+  signing: "birga" | "alohida";
+  quoted_at: string;
+  claimant_accepted_at: string | null;
+  respondent_accepted_at: string | null;
+};
+/** FT-3 evidence (seen by its owner and the mediator) and FT-25 the signed agreement scan (seen by all). */
+export type CaseDocument = { id: number; kind: "evidence" | "signed_agreement"; name: string; mime: string; size: number; uploaded_by: "mediator" | RoomParty; at: string };
+export type Notice = { case_id: string; code: string; label: string; at: string; href: string; unread: boolean };
 /** Art. 19, 20, 23, 24, 29: the procedure agreement, its term, why it ended, and who signed the agreement. */
 export type ProcedureState = {
   procedure: Procedure | null;
@@ -163,10 +178,13 @@ export type InvitePublic = {
   amount_uzs: number | null;
   invite_text: string;
   status: CaseStatus;
+  phone_masked?: string; // accepting needs an SMS code sent here; empty = no code
 };
 /** An invitation addressed to the signed-in user's phone (GET /api/my-invites/). */
 export type MyInvite = { code: string; claimant_name: string; dispute_type: DisputeType; status: CaseStatus; invite_token: string; created_at: string };
-export type Me = User & { phone: string };
+export type Me = User & { phone: string; phone_verified?: boolean; consent_pd_at?: string | null; consent_ai_at?: string | null };
+/** Demo SMS: no provider yet, so the server returns the code and the page shows it. */
+export type SentCode = { sent_to: string; demo_code: string };
 export type Stats = {
   totals: {
     cases: number;
@@ -214,4 +232,5 @@ export type Room = {
   payment: Payment | null;
   proposed_mediator: Mediator | null;
   proposed_session_at: string | null;
+  quote?: Quote | null;
 } & ProcedureState;

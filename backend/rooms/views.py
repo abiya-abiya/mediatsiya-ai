@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 from datetime import timedelta
 from zoneinfo import ZoneInfo
 
+from django.db.models import Q
+from django.http import FileResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
@@ -15,12 +18,12 @@ from rest_framework.response import Response
 
 from accounts.views import role_of
 from cases.models import Case
-from cases.procedure import can_terminate, expire_if_due, extend, preview, terminate
+from cases.procedure import accept_terms, can_terminate, expire_if_due, extend, preview, quote, terminate
 from cases.serializers import signatories
 from mediators.serializers import MediatorSerializer
 
-from .logic import agreement_hash, approvals_state, clash
-from .models import Approval, Meeting, Message, Party
+from .logic import agreement_hash, approvals_state, both_approved, clash
+from .models import Approval, Document, Meeting, Message, Party
 
 TZ = ZoneInfo("Asia/Tashkent")  # all people in a case live on Tashkent time
 PARTY_LABEL = {"claimant": "murojaatchi", "respondent": "ikkinchi tomon"}
@@ -58,6 +61,13 @@ def require_active(case):
 def require_mediator(case):
     if not case.mediator_id:
         raise PermissionDenied("Mediator hali tayinlanmagan")
+
+
+def require_started(case):
+    """Chat and meetings open with the procedure agreement (Art. 19): after both parties accepted the terms and paid."""
+    require_active(case)
+    if case.status == "accepted":
+        raise PermissionDenied("Suhbat va uchrashuvlar tartib-taomil kelishuvi tuzilgach ochiladi")
 
 
 # ---------------- json ----------------
@@ -110,6 +120,7 @@ def room_json(case, actor):
         "agreement_hash": agreement_hash(case.agreement),
         "approvals": approvals_state(case),
         "payment": case.payment(),
+        "quote": case.quote(),
         "proposed_mediator": MediatorSerializer(case.proposed_mediator).data if case.proposed_mediator else None,
         "proposed_session_at": case.proposed_session_at,
         "procedure": case.procedure or preview(case),
@@ -129,7 +140,7 @@ def handle_messages(request, case, actor, party):
     if party not in ("claimant", "respondent"):
         return Response({"detail": "Suhbat tanlanmagan"}, status=400)
     if request.method == "POST":
-        require_active(case)
+        require_started(case)
         text = str(request.data.get("text", "")).strip()
         if not text:
             return Response({"detail": "Xabar boʻsh"}, status=400)
@@ -216,9 +227,13 @@ def meetings(request, case_id):
     if actor != "mediator":
         raise PermissionDenied("Uchrashuvni faqat mediator belgilaydi")
     require_mediator(case)
-    require_active(case)
+    require_started(case)
     d = request.data
     party = d.get("party")
+    mode = d.get("mode") or "online"
+    # FT-11: an online meeting only if the parties chose online in the procedure agreement, an office one only if office
+    if case.meeting_mode and case.meeting_mode != "aralash" and mode != case.meeting_mode:
+        return Response({"detail": "Tartib-taomil kelishuvida uchrashuv shakli: " + ("faqat onlayn" if case.meeting_mode == "online" else "faqat ofisda")}, status=400)
     start = parse_datetime(str(d.get("start", "")))
     minutes = int(d.get("minutes") or 45)
     if party not in ("claimant", "respondent") or not start:
@@ -235,7 +250,7 @@ def meetings(request, case_id):
         t = other.start.astimezone(TZ)
         return Response({"detail": f"Bu vaqtda {who} bilan uchrashuv bor ({t:%H:%M}, {other.minutes} daq.). Boshqa vaqt tanlang."}, status=409)
     m = Meeting.objects.create(
-        case=case, party=party, start=start, minutes=minutes, mode=d.get("mode") or "online", place=str(d.get("place", ""))[:200], note=str(d.get("note", ""))[:300]
+        case=case, party=party, start=start, minutes=minutes, mode=mode, place=str(d.get("place", ""))[:200], note=str(d.get("note", ""))[:300]
     )
     Message.objects.create(case=case, party=party, sender="mediator", text=f"Uchrashuv taklif qilindi: {start.astimezone(TZ):%d.%m %H:%M}, {minutes} daqiqa. Iltimos, tasdiqlang.", read_by_mediator=True)
     return Response(meeting_json(m), status=201)
@@ -357,7 +372,8 @@ def terminate_view(request, case_id):
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def refuse_view(request, case_id):
-    """Art. 9, 13, 28: the mediator refuses the case; the parties get their money back and choose another mediator."""
+    """Art. 9, 13, 28: the mediator declines the case before quoting or withdraws later; the parties get their money
+    back in full and choose another mediator."""
     from cases.views import drop_mediator
 
     case, actor = case_for_user(request, case_id)
@@ -397,3 +413,121 @@ def t_extend(request, token):
     if error := extend(case, "respondent"):
         return Response({"detail": error}, status=400)
     return Response(room_json(case, "respondent"))
+
+
+# ---------------- the steps inside "Rozi": quote, accept the procedure terms ----------------
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def quote_view(request, case_id):
+    """Mediator: {fee_uzs, claimant_share_uzs?, meeting_mode, signing}. 0 = free mediation."""
+    case, actor = case_for_user(request, case_id)
+    if not (case.mediator and case.mediator.user_id == request.user.id):
+        raise PermissionDenied("Faqat ishning mediatori")
+    if error := quote(case, request.data):
+        return Response({"detail": error}, status=400)
+    return Response(room_json(case, actor))
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def procedure_view(request, case_id):
+    case, actor = case_for_user(request, case_id)
+    if actor != "claimant":
+        raise PermissionDenied("Shartlarni taraflar qabul qiladi")
+    if error := accept_terms(case, "claimant"):
+        return Response({"detail": error}, status=400)
+    return Response(room_json(case, actor))
+
+
+@api_view(["POST"])
+@authentication_classes([])
+@permission_classes([AllowAny])
+def t_procedure(request, token):
+    case = case_for_token(token)
+    if error := accept_terms(case, "respondent"):
+        return Response({"detail": error}, status=400)
+    return Response(room_json(case, "respondent"))
+
+
+# ---------------- FT-3, FT-25: documents ----------------
+
+MAX_DOC = 10 * 1024 * 1024
+MAGIC = [(b"%PDF-", "application/pdf"), (b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg")]
+
+
+def doc_json(d: Document):
+    return {"id": d.id, "kind": d.kind, "name": d.original_name, "mime": d.mime, "size": d.size, "uploaded_by": d.uploaded_by,
+            "at": d.created_at.isoformat()}
+
+
+def visible_docs(case, actor):
+    """Evidence is confidential like a position: its owner and the mediator see it (Art. 27). The signed agreement: all."""
+    qs = Document.objects.filter(case=case)
+    return qs if actor == "mediator" else qs.filter(Q(kind=Document.Kind.SIGNED) | Q(uploaded_by=actor))
+
+
+def handle_documents(request, case, actor):
+    from cases.views import add_event
+
+    if request.method == "GET":
+        return Response([doc_json(d) for d in visible_docs(case, actor)])
+    require_active(case)
+    f = request.FILES.get("file")
+    if f is None:
+        return Response({"detail": "Fayl tanlanmagan"}, status=400)
+    if f.size > MAX_DOC:
+        return Response({"detail": "Fayl 10 MB dan katta boʻlmasligi kerak"}, status=400)
+    head = f.read(8)
+    f.seek(0)
+    mime = next((m for sig, m in MAGIC if head.startswith(sig)), None)  # by content, not by the name the user gave
+    if mime is None:
+        return Response({"detail": "Faqat PDF, JPG yoki PNG fayl yuklash mumkin"}, status=400)
+    kind = Document.Kind.SIGNED if actor == "mediator" else Document.Kind.EVIDENCE
+    # shortcut: the scan is not tied to the agreement version; editing the text afterwards does not void it. Store the
+    # agreement hash on the document if mediators start editing after the signing.
+    if kind == Document.Kind.SIGNED and (case.status != "scheduled" or not both_approved(case)):
+        return Response({"detail": "Imzolangan nusxani ikkala tomon matnni tasdiqlagach yuklang"}, status=400)
+    digest = hashlib.sha256()
+    for chunk in f.chunks():
+        digest.update(chunk)
+    f.seek(0)
+    d = Document.objects.create(case=case, uploaded_by=actor, kind=kind, file=f, original_name=f.name[:200], mime=mime, size=f.size,
+                                sha256=digest.hexdigest())
+    if kind == Document.Kind.SIGNED:
+        add_event(case, "signed_uploaded")
+    return Response(doc_json(d), status=201)
+
+
+def document_file(case, actor, doc_id):
+    d = get_object_or_404(visible_docs(case, actor), pk=doc_id)
+    return FileResponse(d.file.open("rb"), content_type=d.mime, filename=d.original_name)
+
+
+@api_view(["GET", "POST"])
+@permission_classes([IsAuthenticated])
+def documents(request, case_id):
+    case, actor = case_for_user(request, case_id)
+    return handle_documents(request, case, actor)
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def document(request, case_id, doc_id):
+    case, actor = case_for_user(request, case_id)
+    return document_file(case, actor, doc_id)
+
+
+@api_view(["GET", "POST"])
+@authentication_classes([])
+@permission_classes([AllowAny])
+def t_documents(request, token):
+    return handle_documents(request, case_for_token(token), "respondent")
+
+
+@api_view(["GET"])
+@authentication_classes([])
+@permission_classes([AllowAny])
+def t_document(request, token, doc_id):
+    return document_file(case_for_token(token), "respondent", doc_id)

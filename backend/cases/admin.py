@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Case, CaseEvent, Review
+from .models import Case, CaseEvent, Payout, Review
 
 
 class CaseEventInline(admin.TabularInline):
@@ -21,3 +21,11 @@ class CaseAdmin(admin.ModelAdmin):
 class ReviewAdmin(admin.ModelAdmin):
     list_display = ["case", "stars", "at"]
     list_filter = ["stars"]
+
+
+@admin.register(Payout)
+class PayoutAdmin(admin.ModelAdmin):
+    """v1: the operator transfers the money by bank and sees here what each mediator is owed."""
+
+    list_display = ["case", "mediator", "amount_uzs", "commission_uzs", "reason", "at"]
+    list_filter = ["reason"]

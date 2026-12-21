@@ -45,6 +45,8 @@ function RegisterForm() {
   const [certNo, setCertNo] = useState("");
   const [certDate, setCertDate] = useState("");
   const [declared, setDeclared] = useState(false);
+  const [consentPd, setConsentPd] = useState(false);
+  const [consentAi, setConsentAi] = useState(true);
   const [price, setPrice] = useState("300000");
   const [years, setYears] = useState("");
   const [bio, setBio] = useState("");
@@ -57,6 +59,7 @@ function RegisterForm() {
     phone.replace(/\D/g, "").length >= 9 &&
     /^[A-Za-z0-9_.]{3,30}$/.test(username) &&
     password.length >= 6 &&
+    consentPd &&
     (!isMediator ||
       (registryNo.trim() &&
         registryDate &&
@@ -81,6 +84,8 @@ function RegisterForm() {
           password,
           full_name: fullName,
           phone,
+          consent_pd: consentPd,
+          consent_ai: consentAi,
           ...(isMediator && {
             mediator: {
               registry_no: registryNo,
@@ -211,7 +216,7 @@ function RegisterForm() {
               </Field>
             </div>
             <div className="grid gap-4 sm:grid-cols-2 sm:items-end">
-              <Field id="price" label="Bir sessiya narxi, soʻm">
+              <Field id="price" label="Boshlangʻich narx (butun mediatsiya uchun), soʻm">
                 <Input id="price" inputMode="numeric" value={price} onChange={(e) => setPrice(e.target.value.replace(/\D/g, ""))} className="h-12 text-base tabular" />
               </Field>
               <Field id="years" label="Tajriba, yil">
@@ -236,6 +241,24 @@ function RegisterForm() {
             </label>
           </motion.div>
         )}
+
+        {/* FT-24: two separate consents; AI is optional and can be withdrawn later in the cabinet */}
+        <div className="space-y-2">
+          <label className="flex items-start gap-2.5 rounded-xl bg-muted px-3.5 py-3 text-sm leading-relaxed text-ink">
+            <input type="checkbox" checked={consentPd} onChange={(e) => setConsentPd(e.target.checked)} className="mt-1 size-4 shrink-0 accent-[var(--accord)]" />
+            <span>
+              Shaxsiy maʼlumotlarim (F.I.Sh., telefon, nizo tafsilotlari) mediatsiya oʻtkazish uchun qayta ishlanishiga roziman. Ularni faqat ish taraflari va
+              mediator koʻradi. <span className="text-ink-soft">(Majburiy; «Shaxsga doir maʼlumotlar toʻgʻrisida»gi Qonun)</span>
+            </span>
+          </label>
+          <label className="flex items-start gap-2.5 rounded-xl bg-muted px-3.5 py-3 text-sm leading-relaxed text-ink">
+            <input type="checkbox" checked={consentAi} onChange={(e) => setConsentAi(e.target.checked)} className="mt-1 size-4 shrink-0 accent-[var(--accord)]" />
+            <span>
+              Nizo matnim AI xizmatiga yuborilishiga roziman: tasnif, taqqoslash va taklif matni uchun.{" "}
+              <span className="text-ink-soft">(Ixtiyoriy: rozi boʻlmasangiz, platforma shablon javoblar bilan ishlaydi; istalgan payt kabinetda oʻzgartirasiz.)</span>
+            </span>
+          </label>
+        </div>
 
         {error && (
           <p role="alert" className="rounded-lg bg-stop-tint px-3 py-2 text-sm font-medium text-stop">

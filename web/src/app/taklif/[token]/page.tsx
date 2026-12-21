@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, Check, ChevronDown, FileQuestion, HeartHandshake, Wand2, X } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, FileQuestion, HeartHandshake, MessageSquareLock, Wand2, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { use, useEffect, useState } from "react";
@@ -14,9 +14,10 @@ import { api, ApiError, errorText } from "@/lib/api";
 import { RESPONDENT_QUESTIONS, SAMPLE_RESPONDENT_ANSWERS, takeDemoPrefill } from "@/lib/demo";
 import { som } from "@/lib/format";
 import { DISPUTE_LABEL } from "@/lib/labels";
-import type { InvitePublic, Position } from "@/lib/types";
+import { Input } from "@/components/ui/input";
+import type { InvitePublic, Position, SentCode } from "@/lib/types";
 
-type Phase = "loading" | "missing" | "letter" | "q" | "thinking" | "accepted" | "declined" | "closed";
+type Phase = "loading" | "missing" | "letter" | "q" | "sms" | "thinking" | "accepted" | "declined" | "closed";
 const ease = [0.16, 1, 0.3, 1] as const;
 
 export default function TaklifPage({ params }: { params: Promise<{ token: string }> }) {
@@ -28,6 +29,9 @@ export default function TaklifPage({ params }: { params: Promise<{ token: string
   const [more, setMore] = useState(false);
   const [done, setDone] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState<SentCode | null>(null);
+  const [code, setCode] = useState("");
+  const [aiOk, setAiOk] = useState(true); // FT-24: the respondent may refuse AI; answers are then kept as written
 
   useEffect(() => {
     let alive = true;
@@ -67,6 +71,25 @@ export default function TaklifPage({ params }: { params: Promise<{ token: string
     }
   }
 
+  /** Docs 06: accepting needs the link plus an SMS code to the number the claimant gave. */
+  async function sendCode() {
+    setBusy(true);
+    try {
+      setSent(await api<SentCode>(`/invite/${token}/send-code/`, { body: {} }));
+      setCode("");
+    } catch (e) {
+      toast.error(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function afterQuestions() {
+    if (!invite?.phone_masked) return void finish();
+    setPhase("sms");
+    if (!sent) void sendCode();
+  }
+
   async function finish() {
     setPhase("thinking");
     setDone(false);
@@ -76,13 +99,14 @@ export default function TaklifPage({ params }: { params: Promise<{ token: string
           role: "respondent",
           summary: invite?.invite_text ?? "",
           answers: RESPONDENT_QUESTIONS.map((q, i) => ({ q, a: answers[i] })),
+          ai_consent: aiOk,
         },
       });
-      await api(`/invite/${token}/respond/`, { body: { accept: true, position } });
+      await api(`/invite/${token}/respond/`, { body: { accept: true, position, code } });
       setDone(true);
     } catch (e) {
       toast.error(errorText(e));
-      setPhase("q");
+      setPhase(invite?.phone_masked ? "sms" : "q");
     }
   }
 
@@ -201,12 +225,60 @@ export default function TaklifPage({ params }: { params: Promise<{ token: string
                     size="lg"
                     variant="accord"
                     disabled={answers[qi].trim().length < 3}
-                    onClick={() => (qi < RESPONDENT_QUESTIONS.length - 1 ? setQi(qi + 1) : void finish())}
+                    onClick={() => (qi < RESPONDENT_QUESTIONS.length - 1 ? setQi(qi + 1) : afterQuestions())}
                   >
                     {qi < RESPONDENT_QUESTIONS.length - 1 ? "Keyingi" : "Yuborish"} <ArrowRight className="size-4" />
                   </Button>
                 </div>
               </div>
+            )}
+
+            {phase === "sms" && invite && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (code.length === 6) void finish();
+                }}
+              >
+                <span className="grid size-12 place-items-center rounded-2xl bg-accord-tint text-accord">
+                  <MessageSquareLock className="size-6" />
+                </span>
+                <h2 className="mt-4 text-[1.55rem] leading-tight font-semibold text-ink">Roziligingizni SMS kod bilan tasdiqlang</h2>
+                <p className="mt-1.5 leading-relaxed text-ink-soft">
+                  {invite.claimant_name} koʻrsatgan raqamga ({sent?.sent_to ?? invite.phone_masked}) 6 xonali kod yuborildi. Bu taklifga aynan siz javob
+                  berayotganingizni tasdiqlaydi.
+                </p>
+                {sent && (
+                  <p className="mt-3 rounded-xl border border-dashed border-warn/50 bg-warn-tint px-3.5 py-2.5 text-sm text-ink">
+                    Demo: SMS xizmati hali ulanmagan. Kod: <b className="font-mono tracking-widest">{sent.demo_code}</b>
+                  </p>
+                )}
+                <Input
+                  autoFocus
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  aria-label="SMS kod"
+                  placeholder="000000"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                  className="mt-4 h-14 max-w-48 text-center font-mono text-2xl tracking-[0.3em]"
+                />
+                <label className="mt-5 flex items-start gap-2.5 rounded-xl bg-muted px-3.5 py-3 text-sm leading-relaxed text-ink">
+                  <input type="checkbox" checked={aiOk} onChange={(e) => setAiOk(e.target.checked)} className="mt-1 size-4 shrink-0 accent-[var(--accord)]" />
+                  <span>
+                    Javoblarimni AI yordamida mediator uchun qisqa xulosaga aylantirishga roziman. <span className="text-ink-soft">Ixtiyoriy: rozi
+                    boʻlmasangiz, javoblaringiz AI xizmatiga yuborilmaydi va oʻz holicha saqlanadi.</span>
+                  </span>
+                </label>
+                <div className="mt-6 flex flex-wrap justify-between gap-3">
+                  <Button type="button" variant="ghost" disabled={busy} onClick={() => void sendCode()}>
+                    Kodni qayta yuborish
+                  </Button>
+                  <Button type="submit" size="lg" variant="accord" disabled={code.length !== 6}>
+                    Tasdiqlash va yuborish <ArrowRight className="size-4" />
+                  </Button>
+                </div>
+              </form>
             )}
 
             {phase === "thinking" && (

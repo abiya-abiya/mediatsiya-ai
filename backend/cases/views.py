@@ -12,7 +12,7 @@ from accounts.views import role_of
 from mediators.models import Mediator
 
 from .models import Case, CaseEvent, CaseStatus, Review
-from .procedure import clear_procedure, default_language, expire_due, expire_if_due, terms
+from .procedure import clear_procedure, clear_quote, expire_due, expire_if_due, maybe_start, settle
 from .serializers import CaseSerializer
 
 EVENT_LABELS = {
@@ -20,18 +20,24 @@ EVENT_LABELS = {
     "invited": "Ikkinchi tomonga taklif yuborildi",
     "accepted": "Ikkinchi tomon rozi boʻldi",
     "declined": "Ikkinchi tomon rad etdi",
-    "scheduled": "Ikkinchi tomon mediatorni tasdiqladi, sessiya belgilandi",
+    "scheduled": "Tartib-taomil kelishuvi tuzildi, mediatsiya boshlandi (30 kun)",
+    "mediator_confirmed": "Ikkinchi tomon mediatorni tasdiqladi, mediator shartlarni aytishi kutilmoqda",
+    "quoted": "Mediator ishni oldi va narx hamda tartib-taomil shartlarini aytdi",
+    "terms_accepted_claimant": "Murojaatchi tartib-taomil kelishuvini qabul qildi",
+    "terms_accepted_respondent": "Ikkinchi tomon tartib-taomil kelishuvini qabul qildi",
+    "procedure_lapsed": "Ikkinchi ulush 7 kun ichida toʻlanmadi: tartib-taomil kelishuvi tuzilmadi",
+    "signed_uploaded": "Mediator imzolangan kelishuv nusxasini yukladi",
     "mediator_proposed": "Murojaatchi mediatorni taklif qildi",
     "mediator_rejected": "Ikkinchi tomon taklif qilingan mediatorni rad etdi",
     "mediator_dropped_claimant": "Murojaatchi mediatordan voz kechdi",
     "mediator_dropped_respondent": "Ikkinchi tomon mediatordan voz kechdi",
-    "refunded": "Toʻlangan mediator haqi tomonlarga qaytarildi",
-    "mediator_dropped_mediator": "Mediator ishni rad etdi (9, 13-moddalar)",
+    "refunded": "Toʻlangan ulush toʻliq qaytarildi",
+    "mediator_dropped_mediator": "Mediator ishdan bosh tortdi (9, 13-moddalar)",
     "terminated_claimant": "Murojaatchi mediatsiyani tugatdi",
     "terminated_respondent": "Ikkinchi tomon mediatsiyani tugatdi",
     "terminated_mediator": "Mediator: kelishuvga erishish imkoni yoʻq, mediatsiya tugatildi",
     "terminated_expired": "Mediatsiya muddati oʻtdi, mediatsiya tugatildi (23, 24-moddalar)",
-    "paid_out": "Uchrashuv oʻtkazilgani uchun mediator haqi mediatorga oʻtkazildi",
+    "paid_out": "Mediator haqi (platforma xizmat haqi ushlab qolinib) mediatorga oʻtkazildi",
     "extension_requested_claimant": "Murojaatchi muddatni 30 kunga uzaytirishni soʻradi",
     "extension_requested_respondent": "Ikkinchi tomon muddatni 30 kunga uzaytirishni soʻradi",
     "extended": "Taraflar roziligi bilan muddat 30 kunga uzaytirildi (23-modda)",
@@ -58,16 +64,20 @@ def add_event(case, kind):
 def set_status(case, status):
     if case.status != status:
         case.status = status
-        if status == CaseStatus.AGREED and not case.agreed_at:
+        agreed = status == CaseStatus.AGREED and not case.agreed_at
+        if agreed:
             case.agreed_at = timezone.now()
             if case.mediator_id:
                 Mediator.objects.filter(pk=case.mediator_id).update(resolved=F("resolved") + 1)
         case.save()
         add_event(case, status)
+        if agreed:
+            settle(case, refund=False, reason="agreed")
+            case.save()
 
 
 def visible_cases(user):
-    qs = Case.objects.select_related("claimant__profile", "mediator", "proposed_mediator", "review").prefetch_related("events")
+    qs = Case.objects.select_related("claimant__profile", "mediator", "proposed_mediator", "review").prefetch_related("events", "payouts")
     role = role_of(user)
     if role == "admin":
         return qs
@@ -137,6 +147,9 @@ def case_detail(request, pk):
             probe.pk = case.pk
             if not both_approved(probe):
                 return Response({"detail": "Ikkala tomon kelishuv loyihasini tasdiqlamagan"}, status=400)
+            # FT-25, Art. 29: the parties sign on paper, the mediator approves and uploads the signed copy
+            if not case.documents.filter(kind="signed_agreement").exists():
+                return Response({"detail": "Avval taraflar imzolagan kelishuv nusxasini yuklang"}, status=400)
         with transaction.atomic():
             ser.save()
             if status:
@@ -162,6 +175,8 @@ def case_book(request, pk):
     case = get_object_or_404(Case, pk=pk, claimant=request.user)
     if case.status != CaseStatus.ACCEPTED:
         return Response({"detail": "Mediatorni ikkinchi tomon rozi boʻlgandan keyin taklif qilish mumkin"}, status=400)
+    if case.mediator_id:
+        return Response({"detail": "Mediator allaqachon tasdiqlangan. Boshqasini tanlash uchun avval undan voz keching"}, status=400)
     ser = BookSerializer(data=request.data)
     if error := invalid(ser):
         return error
@@ -169,6 +184,8 @@ def case_book(request, pk):
     if case.proposed_mediator is None:
         return Response({"detail": "Bu mediator hozir mavjud emas"}, status=404)
     case.proposed_session_at = ser.validated_data["session_at"]
+    from .procedure import default_language
+
     lang = ser.validated_data.get("language") or default_language(case.proposed_mediator)
     if lang not in case.proposed_mediator.languages:
         return Response({"detail": "Mediator bu tilda mediatsiya oʻtkazmaydi"}, status=400)
@@ -180,7 +197,8 @@ def case_book(request, pk):
 
 
 def answer_proposal(case, mediator_id, accept):
-    """The respondent confirms or rejects the proposed mediator. Returns an error Response or None."""
+    """The respondent confirms or rejects the proposed mediator. Confirming hands the case to the mediator, who then
+    quotes the final terms; the mediation itself starts with the procedure agreement. Returns an error Response or None."""
     if case.status != CaseStatus.ACCEPTED or not case.proposed_mediator_id:
         return Response({"detail": "Tasdiqlanadigan mediator taklifi yoʻq"}, status=400)
     if mediator_id != case.proposed_mediator_id:  # the claimant changed the proposal meanwhile
@@ -191,14 +209,11 @@ def answer_proposal(case, mediator_id, accept):
             if m is None:
                 return Response({"detail": "Bu mediator hozir mavjud emas"}, status=400)
             case.mediator, case.session_at = m, case.proposed_session_at
-            case.fee_uzs = m.price_uzs  # escrow snapshot: later price changes don't touch this case
-            # Art. 19, 20: confirming makes the written procedure agreement; the mediation starts now
-            case.procedure = terms(case, m, case.proposed_language or default_language(m), timezone.now())
-            case.procedure_deadline = timezone.datetime.fromisoformat(case.procedure["deadline"])
-            case.extension_requested_by, case.extended = "", False
-            case.proposed_mediator, case.proposed_session_at, case.proposed_language = None, None, ""
+            clear_quote(case)
+            clear_procedure(case)
+            case.proposed_mediator, case.proposed_session_at = None, None  # proposed_language stays until the start
             case.save()
-            set_status(case, CaseStatus.SCHEDULED)
+            add_event(case, "mediator_confirmed")
         else:
             case.proposed_mediator, case.proposed_session_at = None, None
             case.save(update_fields=["proposed_mediator", "proposed_session_at", "updated_at"])
@@ -207,26 +222,27 @@ def answer_proposal(case, mediator_id, accept):
 
 
 def drop_mediator(case, party):
-    """Art. 11: a party may refuse the mediator. Payments go back, and the room is wiped so the next
-    mediator cannot read what was said in confidence (Art. 6, 27)."""
-    from rooms.models import Approval, Meeting, Message
+    """Art. 11: a party may refuse the mediator; Art. 9, 13: the mediator may withdraw. The room is wiped so the next
+    mediator cannot read what was said in confidence (Art. 6, 27). Money (Art. 28, clause 9): back to the parties only
+    when the mediator withdraws or the procedure agreement was not made yet; otherwise it goes to the mediator."""
+    from rooms.models import Approval, Document, Meeting, Message
 
-    if case.status != CaseStatus.SCHEDULED or not case.mediator_id:
+    if case.status not in (CaseStatus.ACCEPTED, CaseStatus.SCHEDULED) or not case.mediator_id:
         return Response({"detail": "Mediatordan faqat kelishuv imzolanguncha voz kechish mumkin"}, status=400)
     with transaction.atomic():
-        paid = bool(case.claimant_paid_at or case.respondent_paid_at)
+        settle(case, refund=party == "mediator" or case.status != CaseStatus.SCHEDULED, reason="dropped")
         Message.objects.filter(case=case).delete()
         Meeting.objects.filter(case=case).delete()
         Approval.objects.filter(case=case).delete()
-        case.mediator = case.session_at = case.fee_uzs = None
+        Document.objects.filter(case=case, kind=Document.Kind.SIGNED).delete()
+        case.mediator = case.session_at = None
         case.claimant_paid_at = case.respondent_paid_at = None
         case.brief = case.agreement = None
+        clear_quote(case)
         clear_procedure(case)
         case.status = CaseStatus.ACCEPTED  # not set_status: that would log "rozi boʻldi" again
         case.save()
         add_event(case, f"mediator_dropped_{party}")
-        if paid:
-            add_event(case, "refunded")
     return None
 
 
@@ -268,9 +284,12 @@ def case_review(request, pk):
 
 
 def pay_share(case, party):
-    """Demo escrow: marks one party's half as paid. No card data reaches the server."""
-    if not case.fee_uzs or case.status != CaseStatus.SCHEDULED:
-        return Response({"detail": "Toʻlov faqat mediatsiya davomida qabul qilinadi"}, status=400)
+    """Demo escrow: marks one party's share as paid. No card data reaches the server. Paying comes after accepting
+    the procedure terms; the last payment makes the procedure agreement and starts the mediation."""
+    if case.status != CaseStatus.ACCEPTED or not case.fee_uzs:
+        return Response({"detail": "Toʻlov mediator shartlarini aytgandan keyin, mediatsiya boshlanguncha qabul qilinadi"}, status=400)
+    if not getattr(case, f"{party}_accepted_at"):
+        return Response({"detail": "Avval tartib-taomil kelishuvini qabul qiling"}, status=400)
     field = f"{party}_paid_at"
     if getattr(case, field):
         return Response({"detail": "Bu ulush allaqachon toʻlangan"}, status=400)
@@ -278,6 +297,7 @@ def pay_share(case, party):
         setattr(case, field, timezone.now())
         case.save(update_fields=[field, "updated_at"])
         add_event(case, f"paid_{party}")
+        maybe_start(case)
     return None
 
 
@@ -300,6 +320,8 @@ def invite_case(token):
 @api_view(["GET"])
 @authentication_classes([])  # public: the respondent opens it on a phone without an account
 def invite_detail(request, token):
+    from accounts.phone import masked
+
     case = invite_case(token)
     return Response({
         "code": case.code,
@@ -308,43 +330,66 @@ def invite_detail(request, token):
         "amount_uzs": case.amount_uzs,
         "invite_text": case.invite_text,
         "status": case.status,
+        "phone_masked": masked(case.respondent_phone),  # an SMS code to this number confirms the answer
     })
+
+
+@api_view(["POST"])
+@authentication_classes([])
+def invite_send_code(request, token):
+    """Docs 06: accepting needs the link plus an SMS code to the number the claimant gave. Demo: the code is returned."""
+    from accounts.phone import masked, send_code
+
+    case = invite_case(token)
+    if not case.respondent_phone:
+        return Response({"detail": "Ikkinchi tomon telefoni koʻrsatilmagan"}, status=400)
+    try:
+        code = send_code(case.respondent_phone, "accept_invite")
+    except ValueError as e:
+        return Response({"detail": str(e)}, status=429)
+    return Response({"sent_to": masked(case.respondent_phone), "demo_code": code})
 
 
 class RespondSerializer(serializers.Serializer):
     accept = serializers.BooleanField()
     position = serializers.JSONField(required=False, allow_null=True)
+    code = serializers.CharField(required=False, allow_blank=True)
 
 
 @api_view(["POST"])
 @authentication_classes([])
 def invite_respond(request, token):
+    from accounts.phone import check_code
+
     case = invite_case(token)
     ser = RespondSerializer(data=request.data)
     if error := invalid(ser):
         return error
-    # Once a mediator is booked, a late tap on the old link must not roll the case back.
-    if case.status in (CaseStatus.NEW, CaseStatus.INVITED, CaseStatus.ACCEPTED, CaseStatus.DECLINED):
+    # Once a mediator is proposed or confirmed (quote, paid shares), a late tap on the old link must not roll the case back.
+    open_answer = case.status in (CaseStatus.NEW, CaseStatus.INVITED, CaseStatus.DECLINED) or (
+        case.status == CaseStatus.ACCEPTED and not case.mediator_id and not case.proposed_mediator_id
+    )
+    if open_answer:
+        accept = ser.validated_data["accept"]
+        if accept and case.status != CaseStatus.ACCEPTED and case.respondent_phone:
+            if error := check_code(case.respondent_phone, "accept_invite", ser.validated_data.get("code", "")):
+                return Response({"detail": error}, status=400)
         with transaction.atomic():
             case.respondent_position = ser.validated_data.get("position")
             case.save()
-            set_status(case, CaseStatus.ACCEPTED if ser.validated_data["accept"] else CaseStatus.DECLINED)
+            set_status(case, CaseStatus.ACCEPTED if accept else CaseStatus.DECLINED)
     return Response({"status": case.status})
-
-
-def phone_key(phone: str) -> str:
-    """"+998 90 123-45-67" and "901234567" match: the last 9 digits."""
-    return "".join(ch for ch in str(phone or "") if ch.isdigit())[-9:]
 
 
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def my_invites(request):
-    """Invitations addressed to the signed-in user's phone (the claimant typed it as the other party's number).
-    shortcut: phones are not verified yet, so anyone registered with this number sees the invite; add SMS codes (FT-1)."""
+    """FT-6: invitations addressed to the signed-in user's phone, once the phone is confirmed with an SMS code."""
+    from accounts.phone import phone_key
+
     profile = getattr(request.user, "profile", None)
     key = phone_key(profile.phone if profile else "")
-    if len(key) < 9:
+    if len(key) < 9 or not profile.phone_verified_at:
         return Response([])
     rows = Case.objects.select_related("claimant__profile").exclude(claimant=request.user).exclude(respondent_phone="")
     out = []
@@ -353,3 +398,37 @@ def my_invites(request):
             out.append({"code": c.code, "claimant_name": c.claimant_name(), "dispute_type": c.dispute_type,
                         "status": c.status, "invite_token": c.invite_token, "created_at": c.created_at})
     return Response(out[:20])
+
+
+@api_view(["GET", "POST"])
+@permission_classes([IsAuthenticated])
+def notifications(request):
+    """FT-26: in-site notifications, read from the case history the user may see. POST marks them read."""
+    from accounts.models import Profile
+
+    profile, _ = Profile.objects.get_or_create(
+        user=request.user, defaults={"full_name": request.user.get_full_name() or request.user.username, "role": role_of(request.user)}
+    )
+    if request.method == "POST":
+        profile.seen_at = timezone.now()
+        profile.save(update_fields=["seen_at"])
+        return Response({"unread": 0})
+    if role_of(request.user) == "admin":
+        return Response({"unread": 0, "items": []})  # the operator panel is the admin's inbox
+    home = "/mediator/" if role_of(request.user) == "mediator" else "/ishlar/"
+    events = CaseEvent.objects.filter(case__in=visible_cases(request.user).values("pk")).select_related("case").order_by("-at")[:20]
+    items = [{"case_id": str(e.case_id), "code": e.case.code, "label": e.label, "at": e.at, "href": f"{home}{e.case_id}",
+              "unread": not profile.seen_at or e.at > profile.seen_at} for e in events]
+    return Response({"unread": sum(i["unread"] for i in items), "items": items})
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def payouts(request):
+    """FT-14: what reached the mediator's account, case by case (after the platform commission)."""
+    from .models import Payout
+
+    rows = Payout.objects.filter(mediator__user=request.user).select_related("case").order_by("-at")
+    items = [{"code": p.case.code, "case_id": str(p.case_id), "amount_uzs": p.amount_uzs, "commission_uzs": p.commission_uzs,
+              "reason": p.reason, "at": p.at} for p in rows[:100]]
+    return Response({"total_uzs": sum(p.amount_uzs for p in rows), "items": items})

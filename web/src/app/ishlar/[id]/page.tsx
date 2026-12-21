@@ -8,7 +8,9 @@ import { toast } from "sonner";
 import useSWR from "swr";
 import { Avatar } from "@/components/brand/bits";
 import { BehalfCard, CaseHeader, PositionCard, Timeline } from "@/components/case/parts";
+import { DocumentsCard } from "@/components/case/documents";
 import { PaymentCard } from "@/components/case/payment";
+import { TermsStep } from "@/components/case/terms";
 import { ProcedureDoc, TermCard, TerminateButton } from "@/components/case/procedure";
 import { ReviewCard } from "@/components/case/review";
 import { BookingDialog } from "@/components/mediators/booking";
@@ -39,7 +41,8 @@ function CaseView({ id }: { id: string }) {
   const [booking, setBooking] = useState(false);
   const [tab, setTab] = useState<"holat" | "chat" | "uchrashuv" | "kelishuv">("holat");
   const origin = useOrigin();
-  const { data: room, mutate: refreshRoom } = useRoom(data?.mediator ? { kind: "case", id } : null);
+  // chat, meetings and the agreement open with the procedure agreement, not when the mediator is merely confirmed
+  const { data: room, mutate: refreshRoom } = useRoom(data?.mediator && data.status !== "accepted" ? { kind: "case", id } : null);
 
   if (error) return <p className="text-stop">Ish topilmadi.</p>;
   if (!data) return <div className="h-64 animate-pulse rounded-2xl bg-muted" />;
@@ -100,12 +103,14 @@ function CaseView({ id }: { id: string }) {
           {(c.status === "agreed" || c.status === "closed") && c.mediator && (
             <ReviewCard c={c} onDone={(u) => void mutate(u, { revalidate: false })} />
           )}
-          {c.payment && <PaymentCard payment={c.payment} party="claimant" target={{ kind: "case", id }} onPaid={() => void mutate()} />}
+          {c.payment && c.status !== "accepted" && <PaymentCard payment={c.payment} party="claimant" target={{ kind: "case", id }} onPaid={() => void mutate()} />}
           {c.status === "scheduled" && <TermCard room={c} party="claimant" target={{ kind: "case", id }} onChange={() => void mutate()} />}
           {c.procedure && <ProcedureDoc p={c.procedure} />}
           {["new", "invited", "accepted", "scheduled"].includes(c.status) && (
             <TerminateButton target={{ kind: "case", id }} who="party" onDone={() => void mutate()} />
           )}
+
+          {!["declined", "terminated"].includes(c.status) && <DocumentsCard target={{ kind: "case", id }} />}
 
           {(c.claimant_position || c.respondent_position) && (
             <section>
@@ -176,12 +181,17 @@ const REJECTED: Record<string, string> = {
   mediator_rejected: "Ikkinchi tomon taklif qilingan mediatorni rad etdi",
   mediator_dropped_respondent: "Ikkinchi tomon mediatordan voz kechdi",
   mediator_dropped_claimant: "Siz mediatordan voz kechdingiz",
+  mediator_dropped_mediator: "Mediator ishdan bosh tortdi, toʻlangan pul qaytarildi",
 };
 
 function NextAction({ c, link, onBook, onUpdate }: { c: Case; link: string; onBook: () => void; onUpdate: (c: Case) => void }) {
   const [busy, setBusy] = useState(false);
   async function dropMediator() {
-    if (!window.confirm("Mediatordan voz kechasizmi? Toʻlangan pul qaytariladi, mediator bilan yozishmalar va uchrashuvlar oʻchiriladi.")) return;
+    const money =
+      c.status === "scheduled" && c.payment
+        ? "Haq jarayon uchun toʻlangan: pul qaytmaydi, mediatorga oʻtkaziladi (28-modda)."
+        : "Mediatsiya hali boshlanmagan: toʻlangan ulush boʻlsa, qaytariladi.";
+    if (!window.confirm(`Mediatordan voz kechasizmi? ${money} Mediator bilan yozishmalar va uchrashuvlar oʻchiriladi.`)) return;
     setBusy(true);
     try {
       onUpdate(await api<Case>(`/cases/${c.id}/drop-mediator/`, { body: {} }));
@@ -227,15 +237,46 @@ function NextAction({ c, link, onBook, onUpdate }: { c: Case; link: string; onBo
       </Panel>
     );
   }
+  if (c.status === "accepted" && c.mediator && c.quote) {
+    return (
+      <div className="space-y-3">
+        <TermsStep
+          quote={c.quote}
+          procedure={c.procedure}
+          payment={c.payment}
+          party="claimant"
+          target={{ kind: "case", id: c.id }}
+          mediatorName={c.mediator.name}
+          onChange={() => void api<Case>(`/cases/${c.id}/`).then(onUpdate)}
+        />
+        <Button variant="ghost" size="sm" disabled={busy} onClick={dropMediator}>
+          Mediatordan voz kechish
+        </Button>
+      </div>
+    );
+  }
+  if (c.status === "accepted" && c.mediator) {
+    return (
+      <Panel icon={<Hourglass className="size-5 text-warn" />} tone="border-warn/30 bg-warn-tint" title="Mediator shartlarini aytishi kutilmoqda">
+        <p>
+          Ikkinchi tomon <b className="text-ink">{c.mediator.name}</b>ni tasdiqladi. Endi mediator ishni oladi va shu ish uchun yakuniy narx, uchrashuv shakli
+          va kelishuvni imzolash usulini aytadi (yoki ishni rad etadi). Katalogdagi narx — boshlangʻich narx.
+        </p>
+        <Button className="mt-3" variant="ghost" size="sm" disabled={busy} onClick={dropMediator}>
+          Mediatordan voz kechish
+        </Button>
+      </Panel>
+    );
+  }
   if (c.status === "accepted") {
-    const last = c.events.at(-1)?.kind === "refunded" ? c.events.at(-2)?.kind : c.events.at(-1)?.kind;
+    const last = [...c.events].reverse().find((e) => !["refunded", "paid_out"].includes(e.kind))?.kind;
     return (
       <Panel
         icon={<Scale className="size-5 text-seal" />}
         tone="border-seal/25 bg-seal-tint"
         title={last && REJECTED[last] ? REJECTED[last] : "Ikkinchi tomon rozi! Mediator taklif qiling"}
       >
-        <p>Reyestrdagi mediatorlardan birini va sessiya vaqtini tanlang. Ikkinchi tomon tasdiqlagach, sessiya belgilanadi.</p>
+        <p>Reyestrdagi mediatorlardan birini va birinchi sessiya vaqtini tanlang. Ikkinchi tomon tasdiqlagach, mediator shu ish uchun narx va shartlarini aytadi.</p>
         <Button className="mt-3" variant="accord" onClick={onBook}>
           Mediator taklif qilish
         </Button>
@@ -244,10 +285,10 @@ function NextAction({ c, link, onBook, onUpdate }: { c: Case; link: string; onBo
   }
   if (c.status === "scheduled" && c.mediator) {
     return (
-      <Panel icon={<CalendarClock className="size-5 text-accord" />} tone="border-accord/25 bg-accord-tint" title="Sessiya belgilandi">
+      <Panel icon={<CalendarClock className="size-5 text-accord" />} tone="border-accord/25 bg-accord-tint" title="Mediatsiya davom etmoqda">
         <p>
-          Mediator <b className="text-ink">{c.mediator.name}</b> · {c.session_at ? dateUz(c.session_at) : "vaqt kelishilmoqda"}. Mediator AI tayyorlagan maʼlumotnoma bilan
-          sessiyaga tayyorlanadi.
+          Tartib-taomil kelishuvi tuzildi. Mediator <b className="text-ink">{c.mediator.name}</b> siz bilan alohida suhbat va uchrashuvlar oʻtkazadi
+          {c.session_at ? ` (birinchi sessiya: ${dateUz(c.session_at)})` : ""}. Yuqoridagi «Mediator bilan suhbat» va «Uchrashuvlar» boʻlimlariga qarang.
         </p>
         <Button className="mt-3" variant="ghost" size="sm" disabled={busy} onClick={dropMediator}>
           Mediatordan voz kechish

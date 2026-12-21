@@ -22,7 +22,7 @@ export function ProcedureDoc({ p, open: initial = false }: { p: Procedure; open?
         <FileText className="mt-0.5 size-5 shrink-0 text-accord" />
         <span className="min-w-0 flex-1">
           <span className="block font-sans text-xs font-semibold tracking-[0.12em] text-accord uppercase">
-            {p.draft ? "Kelishuv shartlari · tasdiqlasangiz kuchga kiradi" : "Yozma kelishuv · 19, 20-moddalar"}
+            {p.draft ? "Tartib-taomil kelishuvi loyihasi · qabul qilinsa kuchga kiradi" : "Yozma kelishuv · 19, 20-moddalar"}
           </span>
           <span className="mt-1 block text-[1.05rem] leading-snug font-semibold text-ink">{p.title}</span>
           {!p.draft && (
@@ -108,7 +108,7 @@ export function TermCard({ room, party, target, onChange }: { room: Pick<Room, "
 }
 
 const MONEY_RULE =
-  "Toʻlangan mediator haqi: ikkala ulush toʻlangan va kamida bitta uchrashuv oʻtkazilgan boʻlsa, mediatorga oʻtkaziladi, aks holda toʻliq qaytariladi (tartib-taomil kelishuvining 9-bandi).";
+  "Mediatsiya boshlangan boʻlsa, toʻlangan haq 10 % xizmat haqi ushlab qolinib mediatorga oʻtkaziladi: haq jarayon uchun toʻlanadi. Mediatsiya hali boshlanmagan boʻlsa, toʻlangan ulush qaytariladi (tartib-taomil kelishuvining 9-bandi, 28-modda).";
 
 /** Art. 7, 11, 24: a party withdraws at any stage; the mediator ends it when no agreement is possible. */
 export function TerminateButton({ target, who, onDone, className }: { target: RoomTarget; who: "party" | "mediator"; onDone: () => void; className?: string }) {

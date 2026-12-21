@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import functools
 import json
 import logging
 import os
@@ -31,8 +32,28 @@ LAW_URL = "https://lex.uz/acts/3805227"
 STATIC_CITATIONS = [{"article": "Mediatsiya toʻgʻrisidagi qonun", "title": "Mediativ kelishuv", "url": LAW_URL}]
 
 
+def ai_consented(request) -> bool:
+    """FT-24: a signed-in user's revocable consent; a visitor without an account sends `ai_consent` with the request."""
+    user = getattr(request, "user", None)
+    if user is not None and user.is_authenticated:
+        profile = getattr(user, "profile", None)
+        return profile is None or profile.consent_ai_at is not None
+    return request.data.get("ai_consent") is not False
+
+
 def ai_view(fn):
-    """Common decorators: public, JSON, throttle scope "ai"."""
+    """Common decorators: public, JSON, throttle scope "ai". Without AI consent every model call is skipped,
+    so the view answers from its rule-based fallback ("AI zaxira rejimi")."""
+    inner = fn
+
+    @functools.wraps(inner)
+    def fn(request, *args, **kwargs):
+        token = client.blocked.set(not ai_consented(request))
+        try:
+            return inner(request, *args, **kwargs)
+        finally:
+            client.blocked.reset(token)
+
     fn = throttle_classes([ScopedRateThrottle])(fn)
     fn = permission_classes([AllowAny])(fn)
     return fn
@@ -84,8 +105,18 @@ def _tracks(amount: int | None) -> tuple[dict, dict]:
     bhm = c["bhm_uzs"]
     fee = max(round((amount or 0) * c["court_fee"]["percent"] / 100), c["court_fee"]["min_bhm"] * bhm)
     court_items = [{"label": "Davlat boji (taxminiy)", "uzs": fee}, {"label": "Advokat xizmati (taxminiy)", "uzs": c["lawyer_uzs"]}]
-    med_total = c["mediator_session_uzs"] * c["mediation_sessions"]
-    med_items = [{"label": f"Mediator haqi ({c['mediation_sessions']} sessiya, taxminiy)", "uzs": med_total}]
+    # FT-4: no single price; show the real catalog range, the bar uses the median. Each party pays its share (Art. 28).
+    from mediators.models import Mediator
+
+    prices = sorted(Mediator.objects.filter(approved=True, removed_at__isnull=True).values_list("price_uzs", flat=True))
+    if prices:
+        med_total = prices[len(prices) // 2]
+        som = lambda n: f"{n:,}".replace(",", " ")  # noqa: E731
+        label = f"Mediator haqi: katalogda {som(prices[0])}–{som(prices[-1])} soʻm, yakuniy narxni mediator aytadi"
+    else:
+        med_total = c["mediator_session_uzs"] * c["mediation_sessions"]
+        label = f"Mediator haqi ({c['mediation_sessions']} sessiya, taxminiy)"
+    med_items = [{"label": label, "uzs": med_total}]
     court = {"days_min": c["court_days"][0], "days_max": c["court_days"][1], "cost_uzs": fee + c["lawyer_uzs"], "items": court_items}
     mediation = {"days_min": c["mediation_days"][0], "days_max": c["mediation_days"][1], "cost_uzs": med_total, "items": med_items}
     return court, mediation

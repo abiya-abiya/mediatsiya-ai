@@ -7,6 +7,7 @@ import useSWR from "swr";
 import { cn } from "cn";
 import { StatusBadge } from "@/components/brand/bits";
 import { AppShell } from "@/components/shell/app-header";
+import { ConsentCard } from "@/components/shell/consent";
 import { api } from "@/lib/api";
 import { useUser } from "@/lib/auth";
 import { hhmmTashkent, monthUz, percent, som, tashkent, tashkentDay } from "@/lib/format";
@@ -21,8 +22,9 @@ export default function MediatorHome() {
   );
 }
 
-type Tab = "active" | "done" | "ended";
+type Tab = "requests" | "active" | "done" | "ended";
 const TABS: { v: Tab; label: string }[] = [
+  { v: "requests", label: "Soʻrovlar" },
   { v: "active", label: "Faol" },
   { v: "done", label: "Kelishuv bilan" },
   { v: "ended", label: "Tugatilgan" },
@@ -33,7 +35,8 @@ function Dashboard() {
   // fresh from the server: the admin may have approved this mediator since login
   const { data: me } = useSWR<User>("/auth/me/", (p: string) => api<User>(p), { refreshInterval: 15000 });
   const { data } = useSWR<Case[]>("/cases/", (p: string) => api<Case[]>(p), { refreshInterval: 5000 });
-  const [tab, setTab] = useState<Tab>("active");
+  const { data: earned } = useSWR<{ total_uzs: number }>("/payouts/", (p: string) => api<{ total_uzs: number }>(p), { refreshInterval: 15000 });
+  const [tab, setTab] = useState<Tab | null>(null);
   const [today] = useState(() => [tashkentDay(0).ymd, tashkentDay(1).ymd] as const);
 
   if (me?.pending ?? user?.pending) return <Pending />;
@@ -41,7 +44,10 @@ function Dashboard() {
   const active = (data ?? []).filter((c) => c.status === "scheduled").sort((a, b) => (a.session_at ?? "").localeCompare(b.session_at ?? ""));
   const done = (data ?? []).filter((c) => c.status === "agreed" || c.status === "closed");
   const ended = (data ?? []).filter((c) => c.status === "terminated");
-  const lists: Record<Tab, Case[]> = { active, done, ended };
+  // docs 04: confirmed by both parties, waiting for this mediator's terms (or for the parties to accept and pay)
+  const requests = (data ?? []).filter((c) => c.status === "accepted");
+  const lists: Record<Tab, Case[]> = { requests, active, done, ended };
+  const shown: Tab = tab ?? (requests.some((c) => !c.quote) ? "requests" : "active");
   const finished = done.length + ended.length;
   // shortcut: sums the latest 50 cases the list endpoint returns; add a payouts endpoint once a mediator has more
   const payout = (s: "held" | "released" | "pending") => (data ?? []).reduce((t, c) => t + (c.payment?.status === s ? c.payment.mediator_payout_uzs : 0), 0);
@@ -63,30 +69,30 @@ function Dashboard() {
                 key={t.v}
                 type="button"
                 role="tab"
-                aria-selected={tab === t.v}
+                aria-selected={shown === t.v}
                 onClick={() => setTab(t.v)}
                 className={cn(
                   "flex shrink-0 items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold transition-colors",
-                  tab === t.v ? "bg-white text-ink shadow-sm" : "text-ink-soft hover:text-ink",
+                  shown === t.v ? "bg-white text-ink shadow-sm" : "text-ink-soft hover:text-ink",
                 )}
               >
                 {t.label}
-                <span className={cn("rounded-full px-1.5 text-xs tabular", tab === t.v ? "bg-ink text-white" : "bg-white/70")}>{lists[t.v].length}</span>
+                <span className={cn("rounded-full px-1.5 text-xs tabular", shown === t.v ? "bg-ink text-white" : "bg-white/70")}>{lists[t.v].length}</span>
               </button>
             ))}
           </div>
 
           <div className="mt-4">
             {!data && <div className="h-48 animate-pulse rounded-2xl bg-muted" />}
-            {data && lists[tab].length === 0 && (
+            {data && lists[shown].length === 0 && (
               <div className="sheet flex items-center gap-3 p-6 text-ink-soft">
                 <Inbox className="size-5 shrink-0" />
-                {tab === "active" ? "Hozircha rejalashtirilgan sessiya yoʻq." : tab === "done" ? "Hali kelishuv bilan yakunlangan ish yoʻq." : "Tugatilgan ish yoʻq."}
+                {shown === "requests" ? "Yangi soʻrov yoʻq." : shown === "active" ? "Hozircha rejalashtirilgan sessiya yoʻq." : shown === "done" ? "Hali kelishuv bilan yakunlangan ish yoʻq." : "Tugatilgan ish yoʻq."}
               </div>
             )}
-            {data && lists[tab].length > 0 && (
+            {data && lists[shown].length > 0 && (
               <ul className="sheet divide-y divide-rule overflow-hidden p-0">
-                {lists[tab].map((c) => (
+                {lists[shown].map((c) => (
                   <Row key={c.id} c={c} today={today} />
                 ))}
               </ul>
@@ -114,13 +120,14 @@ function Dashboard() {
               <Wallet className="size-4 text-accord" /> Daromad
             </p>
             <p className="mt-3 text-xs text-ink-soft">Hisobingizga oʻtkazilgan</p>
-            <p className="font-display text-2xl font-semibold whitespace-nowrap text-ink tabular">{som(payout("released"))}</p>
+            <p className="font-display text-2xl font-semibold whitespace-nowrap text-ink tabular">{som(earned?.total_uzs ?? payout("released"))}</p>
             <div className="mt-3 grid grid-cols-2 gap-3 border-t border-rule pt-3">
-              <Money label="Muzlatilgan" hint="kelishuvdan keyin" uzs={payout("held")} />
+              <Money label="Muzlatilgan" hint="mediatsiya tugagach" uzs={payout("held")} />
               <Money label="Toʻlov kutilmoqda" hint="taraflar toʻlamagan" uzs={payout("pending")} />
             </div>
             <p className="mt-3 text-xs text-ink-soft">Summalar 10 % platforma xizmat haqidan keyin koʻrsatilgan.</p>
           </div>
+          <ConsentCard />
         </aside>
       </div>
     </div>
@@ -138,7 +145,8 @@ function Row({ c, today }: { c: Case; today: readonly [string, string] }) {
   const p = when ? tashkent(when) : null;
   const key = when ? dayKey(when) : "";
   const label = key === today[0] ? "Bugun" : key === today[1] ? "Ertaga" : null;
-  const unpaid = c.status === "scheduled" && c.payment?.status === "pending";
+  const unpaid = c.status === "accepted" && !!c.quote && c.payment?.status === "pending";
+  const toQuote = c.status === "accepted" && !c.quote;
   return (
     <li>
       <Link href={`/mediator/${c.id}`} className="group flex items-center gap-4 px-4 py-3.5 transition-colors hover:bg-ink-wash/60 sm:px-5">
@@ -157,7 +165,8 @@ function Row({ c, today }: { c: Case; today: readonly [string, string] }) {
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="font-mono text-xs text-ink-soft">{c.code}</span>
             <StatusBadge status={c.status} className="px-2 py-0.5" />
-            {unpaid && <span className="rounded-full bg-warn-tint px-2 py-0.5 text-xs font-semibold text-[#7a4f12]">Toʻlov kutilmoqda</span>}
+            {unpaid && <span className="rounded-full bg-warn-tint px-2 py-0.5 text-xs font-semibold text-[#7a4f12]">Taraflar qabuli / toʻlovi kutilmoqda</span>}
+            {toQuote && <span className="rounded-full bg-seal-tint px-2 py-0.5 text-xs font-semibold text-seal">Narx ayting</span>}
           </span>
           <span className="mt-1 block truncate font-semibold text-ink">
             {DISPUTE_LABEL[c.dispute_type]}

@@ -74,3 +74,30 @@ class Approval(models.Model):
         unique_together = [("case", "party")]
         verbose_name = "Kelishuv tasdigʻi"
         verbose_name_plural = "Kelishuv tasdiqlari"
+
+
+def _doc_path(instance, filename):
+    return f"docs/{instance.case_id}/{uuid.uuid4().hex}"  # never the user's file name on disk
+
+
+class Document(models.Model):
+    """FT-3 evidence and FT-25 the signed agreement scan. Files are private: served only through the room API."""
+
+    class Kind(models.TextChoices):
+        EVIDENCE = "evidence", "Dalil"
+        SIGNED = "signed_agreement", "Imzolangan kelishuv"
+
+    case = models.ForeignKey(Case, on_delete=models.CASCADE, related_name="documents")
+    uploaded_by = models.CharField("Yukladi", max_length=12)  # claimant | respondent | mediator
+    kind = models.CharField("Turi", max_length=20, choices=Kind.choices)
+    file = models.FileField(upload_to=_doc_path)
+    original_name = models.CharField("Fayl nomi", max_length=200)
+    mime = models.CharField(max_length=40)
+    size = models.PositiveIntegerField()
+    sha256 = models.CharField(max_length=64)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["created_at"]
+        verbose_name = "Hujjat"
+        verbose_name_plural = "Hujjatlar"

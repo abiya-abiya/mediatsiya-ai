@@ -48,7 +48,8 @@ export function MediatorPaymentCard({ payment }: { payment: Payment }) {
         </li>
       </ul>
       <p className="mt-3 text-xs leading-relaxed text-ink-soft">
-        Taraflar toʻlagan pul platforma hisobida turadi va mediativ kelishuv imzolangach sizning hisobingizga oʻtkaziladi.
+        Taraflar toʻlagan pul platforma hisobida turadi va mediatsiya tugagach (kelishuv bilan yoki kelishuvsiz) sizning hisobingizga oʻtkaziladi. Ishdan
+        bosh tortsangiz, pul taraflarga toʻliq qaytariladi (28-modda).
       </p>
     </section>
   );
@@ -79,8 +80,8 @@ export function PaymentCard({ payment, party, target, onPaid }: { payment: Payme
         </span>
       </div>
       <p className="mt-1 text-sm text-ink-soft">
-        Jami {som(payment.fee_uzs)}, qonunga koʻra tomonlar teng boʻlib toʻlaydi. Pul platforma hisobiga tushadi va kelishuv imzolangach, 10 % xizmat
-        haqi ushlab qolinib, qolgani mediatorga oʻtkaziladi.
+        Jami {som(payment.fee_uzs)}, ulushlar tartib-taomil kelishuvida yozilgan (28-modda). Pul platforma hisobiga tushadi va mediatsiya tugagach, 10 %
+        xizmat haqi ushlab qolinib, qolgani mediatorga oʻtkaziladi.
       </p>
 
       <ul className="mt-4 grid gap-2 text-sm">
@@ -95,7 +96,7 @@ export function PaymentCard({ payment, party, target, onPaid }: { payment: Payme
       )}
       <p className="mt-3 flex items-start gap-1.5 text-xs leading-relaxed text-ink-soft">
         <ShieldCheck className="mt-px size-3.5 shrink-0 text-accord" />
-        Kelishuvgacha mediatordan voz kechsangiz, toʻlangan pul toʻliq qaytariladi.
+        Haq jarayon uchun toʻlanadi. Pul faqat mediator ishdan bosh tortsa toʻliq qaytariladi.
       </p>
       <PayDialog open={open} onOpenChange={setOpen} amount={mine} target={target} onPaid={onPaid} />
     </section>

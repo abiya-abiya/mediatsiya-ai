@@ -65,6 +65,21 @@ function List({ title, items, icon }: { title: string; items: string[]; icon?: R
   );
 }
 
+/** FT-28, Art. 29¹: the agreement binds; if a party does not carry it out, the other goes to court for enforcement.
+ * No deadline is printed: the "6 months" heard in practice has no verified article yet (docs 03). */
+export function EnforcementNote({ className }: { className?: string }) {
+  return (
+    <section className={cn("rounded-xl border border-rule bg-muted/50 p-4 font-sans text-sm leading-relaxed text-ink", className)}>
+      <p className="font-semibold">Kelishuv bajarilmasa nima qilinadi</p>
+      <p className="mt-1">
+        Mediativ kelishuv taraflar uchun majburiy va ixtiyoriy bajariladi (29¹-modda). Taraf uni bajarmasa, ikkinchi taraf sudga majburiy ijro uchun ariza
+        beradi: sud → ijro varaqasi → Majburiy ijro byurosi (MIB). Arizaga shu kelishuvning imzolangan nusxasini ilova qiling. Ariza muddatini yurist yoki
+        sud bilan aniqlang.
+      </p>
+    </section>
+  );
+}
+
 /** The agreement as a printable A4 document. */
 export function AgreementDoc({ c, agreement, qr, stamped = true, className }: { c: Case; agreement: Agreement; qr?: string; stamped?: boolean; className?: string }) {
   const date = c.agreed_at ?? new Date().toISOString();
@@ -104,7 +119,8 @@ export function AgreementDoc({ c, agreement, qr, stamped = true, className }: { 
           </div>
         ))}
       </div>
-      <footer className="mt-10 flex flex-wrap items-end justify-between gap-6 border-t border-rule pt-5 font-sans text-xs text-ink-soft">
+      <EnforcementNote className="mt-8" />
+      <footer className="mt-8 flex flex-wrap items-end justify-between gap-6 border-t border-rule pt-5 font-sans text-xs text-ink-soft">
         <div className="space-y-1">
           <p>Ish raqami: {c.code}</p>
           {agreement.citations.map((ct) => (
@@ -116,7 +132,7 @@ export function AgreementDoc({ c, agreement, qr, stamped = true, className }: { 
         </div>
         {qr && <QRCodeSVG value={qr} size={76} fgColor="#1b2a4a" />}
       </footer>
-      <Seal stamped={stamped} sub={c.code} className="absolute top-6 right-6 size-28 sm:top-10 sm:right-10 sm:size-32" delay={0.25} />
+      {stamped && <Seal sub={c.code} className="absolute top-6 right-6 size-28 sm:top-10 sm:right-10 sm:size-32" delay={0.25} />}
     </article>
   );
 }

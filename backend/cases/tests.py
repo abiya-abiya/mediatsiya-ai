@@ -23,7 +23,11 @@ class InviteFlowTest(APITestCase):
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.data["claimant_name"], "Aziz Karimov")
 
-        res = self.client.post(f"/api/invite/{token}/respond/", {"accept": True, "position": None}, format="json")
+        # accepting needs the SMS code sent to the number the claimant gave (demo: the code comes back)
+        res = self.client.post(f"/api/invite/{token}/respond/", {"accept": True, "position": None, "code": "000000"}, format="json")
+        self.assertEqual(res.status_code, 400)
+        code = self.client.post(f"/api/invite/{token}/send-code/").data["demo_code"]
+        res = self.client.post(f"/api/invite/{token}/respond/", {"accept": True, "position": None, "code": code}, format="json")
         self.assertEqual(res.data, {"status": "accepted"})
         self.assertEqual(self.client.get("/api/invite/nope/").status_code, 404)
 

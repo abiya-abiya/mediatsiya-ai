@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import logging
 import time
+from contextvars import ContextVar
 from typing import Any, TypeVar
 
 import httpx
@@ -31,6 +32,8 @@ URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateC
 T = TypeVar("T", bound=BaseModel)
 
 _dead_keys: set[str] = set()
+# FT-24: set per request by ai.views.ai_view; True when the user did not consent to AI, so nothing is sent out
+blocked: ContextVar[bool] = ContextVar("ai_blocked", default=False)
 
 
 def enabled() -> bool:
@@ -69,7 +72,7 @@ def _text_of(data: dict[str, Any]) -> str | None:
 
 def _call(system: str, parts: list[dict], gen_config: dict, total_s: float, attempt_s: float) -> str | None:
     keys = [k for k in settings.GEMINI_API_KEYS if k not in _dead_keys]
-    if not keys:
+    if not keys or blocked.get():
         return None
     deadline = time.monotonic() + total_s
     body = {

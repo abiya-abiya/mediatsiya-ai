@@ -1,7 +1,9 @@
+import tempfile
 from datetime import timedelta
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient
@@ -11,6 +13,7 @@ from cases.models import Case
 from mediators.models import Mediator
 
 
+@override_settings(MEDIA_ROOT=tempfile.mkdtemp())
 class RoomRulesTest(TestCase):
     def test_meeting_clash_and_agreement_gate(self):
         User = get_user_model()
@@ -40,6 +43,12 @@ class RoomRulesTest(TestCase):
         self.assertEqual(mediator.patch(f"/api/cases/{case.id}/", {"status": "agreed"}, format="json").status_code, 400)
         self.assertEqual(client.post(f"/api/rooms/{case.id}/approve/", {"decision": "approved", "full_name": "Karimov Aziz Bahodirovich", "address": "Toshkent sh., Chilonzor 5-uy"}, format="json").status_code, 200)
         self.assertEqual(APIClient().post(f"/api/rooms/t/{case.invite_token}/approve/", {"decision": "approved", "full_name": "Karimov Aziz Bahodirovich", "address": "Toshkent sh., Chilonzor 5-uy"}, format="json").status_code, 200)
+        # FT-25: sealing needs the signed paper copy, uploaded by the mediator (PDF/JPG/PNG by content)
+        self.assertEqual(mediator.patch(f"/api/cases/{case.id}/", {"status": "agreed"}, format="json").status_code, 400)
+        fake = SimpleUploadedFile("scan.pdf", b"not a pdf", content_type="application/pdf")
+        self.assertEqual(mediator.post(f"/api/rooms/{case.id}/documents/", {"file": fake}).status_code, 400)
+        scan = SimpleUploadedFile("scan.pdf", b"%PDF-1.4 signed", content_type="application/pdf")
+        self.assertEqual(mediator.post(f"/api/rooms/{case.id}/documents/", {"file": scan}).status_code, 201)
         self.assertEqual(mediator.patch(f"/api/cases/{case.id}/", {"status": "agreed"}, format="json").status_code, 200)
 
         # Art. 29: a vakil must also give their own full name and residence; a company has no patronymic

@@ -74,7 +74,7 @@ export function MediatorCard({ m, selected, onSelect }: { m: Mediator; selected?
             <span className="flex items-center gap-1">
               <Languages className="size-3.5" /> {m.languages.map((l) => LANG_LABEL[l] ?? l).join(", ")}
             </span>
-            <span className="font-semibold text-ink">{som(m.price_uzs)} / sessiya</span>
+            <span className="font-semibold text-ink" title="Yakuniy narxni mediator shu ish uchun aytadi">{som(m.price_uzs)} dan (boshlangʻich narx)</span>
           </div>
           {m.certificate_no && (
             <p className="mt-1.5 flex items-center gap-1 text-xs text-ink-soft">

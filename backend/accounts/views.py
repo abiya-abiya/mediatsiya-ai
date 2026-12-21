@@ -44,21 +44,66 @@ def login(request):
 @api_view(["GET", "PATCH"])
 @permission_classes([IsAuthenticated])
 def me(request):
-    """GET: the user plus their phone. PATCH {phone}: set it (admin-created users have no profile yet)."""
+    """GET: the user plus phone and consents. PATCH {phone?, consent_ai?}: change them (FT-6, FT-24)."""
+    from django.utils import timezone
+
     from accounts.models import Profile
 
     user = request.user
     if request.method == "PATCH":
-        try:
-            phone = serializers.RegexField(r"^\+?[0-9 ()-]{9,20}$").run_validation(str(request.data.get("phone", "")).strip())
-        except serializers.ValidationError:
-            return Response({"detail": "Telefon raqamini toʻgʻri kiriting"}, status=400)
         profile, _ = Profile.objects.get_or_create(user=user, defaults={"full_name": user.get_full_name() or user.username, "role": role_of(user)})
-        profile.phone = phone
-        profile.save(update_fields=["phone"])
+        if "phone" in request.data:
+            try:
+                phone = serializers.RegexField(r"^\+?[0-9 ()-]{9,20}$").run_validation(str(request.data.get("phone", "")).strip())
+            except serializers.ValidationError:
+                return Response({"detail": "Telefon raqamini toʻgʻri kiriting"}, status=400)
+            if phone != profile.phone:
+                profile.phone, profile.phone_verified_at = phone, None  # a new number must be confirmed again
+        if "consent_ai" in request.data:
+            profile.consent_ai_at = timezone.now() if request.data.get("consent_ai") is True else None
+        profile.save()
         user = User.objects.get(pk=user.pk)  # drop the cached reverse relation
     profile = getattr(user, "profile", None)
-    return Response({**user_json(user), "phone": profile.phone if profile else ""})
+    return Response({
+        **user_json(user),
+        "phone": profile.phone if profile else "",
+        "phone_verified": bool(profile and profile.phone_verified_at),
+        "consent_pd_at": profile.consent_pd_at if profile else None,
+        "consent_ai_at": profile.consent_ai_at if profile else None,
+    })
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def phone_send_code(request):
+    """FT-6: an SMS code to the signed-in user's phone. Demo: the code comes back in the answer."""
+    from .phone import masked, send_code
+
+    profile = getattr(request.user, "profile", None)
+    if not profile or not profile.phone:
+        return Response({"detail": "Avval telefon raqamini kiriting"}, status=400)
+    try:
+        code = send_code(profile.phone, "verify_phone")
+    except ValueError as e:
+        return Response({"detail": str(e)}, status=429)
+    return Response({"sent_to": masked(profile.phone), "demo_code": code})
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def phone_verify(request):
+    from django.utils import timezone
+
+    from .phone import check_code
+
+    profile = getattr(request.user, "profile", None)
+    if not profile or not profile.phone:
+        return Response({"detail": "Avval telefon raqamini kiriting"}, status=400)
+    if error := check_code(profile.phone, "verify_phone", str(request.data.get("code", ""))):
+        return Response({"detail": error}, status=400)
+    profile.phone_verified_at = timezone.now()
+    profile.save(update_fields=["phone_verified_at"])
+    return Response({"phone_verified": True})
 
 
 def not_future(value):
@@ -109,6 +154,13 @@ class RegisterSerializer(serializers.Serializer):
     full_name = serializers.CharField(min_length=3, max_length=120)
     phone = serializers.RegexField(r"^\+?[0-9 ()-]{9,20}$")
     mediator = MediatorApplication(required=False)
+    consent_pd = serializers.BooleanField()  # FT-24: required to use the platform
+    consent_ai = serializers.BooleanField(required=False, default=False)  # FT-24: optional, the platform works without AI
+
+    def validate_consent_pd(self, value):
+        if not value:
+            raise serializers.ValidationError("kerak")
+        return value
 
     def validate_username(self, value):
         if User.objects.filter(username__iexact=value).exists():
@@ -128,6 +180,7 @@ FIELD_UZ = {
     "languages": "tillar", "region": "hudud", "address": "joylashgan yeri", "email": "elektron pochta",
     "certificate_no": "oʻquv kursi hujjati raqami", "certificate_date": "oʻquv kursi hujjati sanasi",
     "price_uzs": "narx", "years": "tajriba", "declaration": "12-modda talablariga muvofiqlik tasdigʻi",
+    "consent_pd": "shaxsiy maʼlumotlarni qayta ishlashga rozilik",
 }
 
 
@@ -142,6 +195,8 @@ def error_fields(errors):
 @api_view(["POST"])
 @authentication_classes([])
 def register(request):
+    from django.utils import timezone
+
     from accounts.models import Profile, split_full_name
     from mediators.models import Mediator
 
@@ -155,7 +210,8 @@ def register(request):
         first, last = split_full_name(d["full_name"])
         email = d["mediator"]["email"] if d["role"] == "mediator" else ""
         user = User.objects.create_user(username=d["username"], password=d["password"], first_name=first, last_name=last, email=email)
-        Profile.objects.create(user=user, role=d["role"], full_name=d["full_name"].strip(), phone=d["phone"].strip())
+        Profile.objects.create(user=user, role=d["role"], full_name=d["full_name"].strip(), phone=d["phone"].strip(),
+                               consent_ai_at=timezone.now() if d["consent_ai"] else None)
         if d["role"] == "mediator":
             m = d["mediator"]
             Mediator.objects.create(
