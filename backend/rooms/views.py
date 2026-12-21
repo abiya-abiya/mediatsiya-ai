@@ -453,7 +453,7 @@ def t_procedure(request, token):
 
 # ---------------- FT-3, FT-25: documents ----------------
 
-MAX_DOC = 10 * 1024 * 1024
+MAX_DOC = 5 * 1024 * 1024  # Netlify's proxy cuts bodies at ~6-8 MB
 MAGIC = [(b"%PDF-", "application/pdf"), (b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg")]
 
 
@@ -478,7 +478,7 @@ def handle_documents(request, case, actor):
     if f is None:
         return Response({"detail": "Fayl tanlanmagan"}, status=400)
     if f.size > MAX_DOC:
-        return Response({"detail": "Fayl 10 MB dan katta boʻlmasligi kerak"}, status=400)
+        return Response({"detail": "Fayl 5 MB dan katta boʻlmasligi kerak"}, status=400)
     head = f.read(8)
     f.seek(0)
     mime = next((m for sig, m in MAGIC if head.startswith(sig)), None)  # by content, not by the name the user gave

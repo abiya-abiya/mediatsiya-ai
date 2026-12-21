@@ -12,7 +12,7 @@ import { base, type RoomTarget } from "@/lib/rooms";
 import type { CaseDocument } from "@/lib/types";
 
 const WHO = { claimant: "Murojaatchi", respondent: "Ikkinchi tomon", mediator: "Mediator" } as const;
-const MAX = 10 * 1024 * 1024;
+const MAX = 5 * 1024 * 1024;
 
 export function useDocuments(target: RoomTarget | null) {
   return useSWR<CaseDocument[]>(target ? ["docs", base(target)] : null, () => api<CaseDocument[]>(`${base(target!)}documents/`), { refreshInterval: 8000 });
@@ -28,7 +28,7 @@ async function open(target: RoomTarget, d: CaseDocument) {
 }
 
 export async function uploadDocument(target: RoomTarget, file: File) {
-  if (file.size > MAX) throw new Error("Fayl 10 MB dan katta boʻlmasligi kerak");
+  if (file.size > MAX) throw new Error("Fayl 5 MB dan katta boʻlmasligi kerak");
   const form = new FormData();
   form.append("file", file);
   return api<CaseDocument>(`${base(target)}documents/`, { form });
@@ -58,7 +58,7 @@ export function DocumentList({ docs, target }: { docs: CaseDocument[]; target: R
   );
 }
 
-/** FT-3: a party attaches evidence (PDF, JPG, PNG up to 10 MB). Only the party and the mediator see it (Art. 27). */
+/** FT-3: a party attaches evidence (PDF, JPG, PNG up to 5 MB). Only the party and the mediator see it (Art. 27). */
 export function DocumentsCard({ target, canUpload = true }: { target: RoomTarget; canUpload?: boolean }) {
   const { data, mutate } = useDocuments(target);
   const input = useRef<HTMLInputElement>(null);
@@ -94,7 +94,7 @@ export function DocumentsCard({ target, canUpload = true }: { target: RoomTarget
           </>
         )}
       </div>
-      <p className="mt-1 text-xs text-ink-soft">Shartnoma, tilxat, chek yoki rasm: PDF, JPG, PNG, 10 MB gacha. Siz yuklaganini faqat siz va mediator koʻradi.</p>
+      <p className="mt-1 text-xs text-ink-soft">Shartnoma, tilxat, chek yoki rasm: PDF, JPG, PNG, 5 MB gacha. Siz yuklaganini faqat siz va mediator koʻradi.</p>
       <div className="mt-3">
         {data?.length ? <DocumentList docs={data} target={target} /> : <p className="text-sm text-ink-soft">Hali hujjat yoʻq.</p>}
       </div>

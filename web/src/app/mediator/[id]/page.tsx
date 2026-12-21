@@ -277,7 +277,7 @@ function Workspace({ id }: { id: string }) {
                     <li>
                       1. Kelishuvni chop eting: taraflar imzolaydi ({c.quote ? SIGNING_LABEL[c.quote.signing].toLowerCase() : "kelishilgan usulda"}), siz tasdiqlaysiz.
                     </li>
-                    <li>2. Imzolangan nusxaning skanini yoki rasmini yuklang (PDF, JPG, PNG, 10 MB gacha).</li>
+                    <li>2. Imzolangan nusxaning skanini yoki rasmini yuklang (PDF, JPG, PNG, 5 MB gacha).</li>
                     <li>3. Kelishuvni muhrlang: ish «Kelishuv» holatiga oʻtadi.</li>
                   </ol>
                   <div className="mt-3 flex flex-wrap gap-2">
