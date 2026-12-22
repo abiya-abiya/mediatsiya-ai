@@ -30,7 +30,7 @@ import type { Agreement, Brief, Case, Quote } from "@/lib/types";
 export default function MediatorCasePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   return (
-    <AppShell roles={["mediator", "admin"]} wide>
+    <AppShell roles={["mediator"]} wide>
       <Workspace id={id} />
     </AppShell>
   );

@@ -13,7 +13,8 @@ class CaseAdmin(admin.ModelAdmin):
     list_display = ["code", "status", "dispute_type", "region", "amount_uzs", "mediator", "created_at"]
     list_filter = ["status", "dispute_type", "region"]
     search_fields = ["code", "respondent_name", "description"]
-    readonly_fields = ["invite_token"]
+    # Not for the operator (docs 04, "Ruxsatlar"; Art. 6, 27): positions, AI brief, agreement text, and the token that opens the respondent's room.
+    exclude = ["invite_token", "claimant_position", "respondent_position", "brief", "agreement", "invite_text"]
     inlines = [CaseEventInline]
 
 

@@ -98,6 +98,20 @@ def make_mediators(rng: random.Random) -> list[Mediator]:
                             region=region, price_uzs=rng.choice([250_000, 300_000, 350_000, 400_000, 450_000]),
                             rating=round(rng.uniform(4.2, 4.8), 1), sessions=rng.randint(12, 140), years=rng.randint(2, 8),
                             bio="Professional mediator. Demo profil.", is_demo=True))
+    # Registry applications waiting for the operator (FT-18): self-registered, not in the catalog yet; one already turned down.
+    for n, name, region, area, rejected in (
+        (43, "Kamola Yusupova", "samarqand", "oilaviy", ""),
+        (44, "Jasur Ergashev", "fargona", "mehnat", ""),
+        (45, "Shahnoza Qodirova", "toshkent-sh", "fuqarolik", ""),
+        (46, "Otabek Rasulov", "buxoro", "fuqarolik", "Reyestr raqami Adliya vazirligi reyestrida topilmadi. Toʻgʻri raqam bilan qayta ariza bering."),
+    ):
+        reg_day = date(2026, 11, n - 30)
+        out.append(Mediator(id=f"m-{n:02d}", name=name, photo="", registry_no=f"MR-{2100 + n}", registry_date=reg_day, areas=[area],
+                            languages=["uz", "ru"], address=f"{Region(region).label}, demo manzil", phone=f"+99891{2000000 + n * 1111:07d}",
+                            email=f"m-{n:02d}@mediatsiya.demo", certificate_no=f"M {n * 41:06d}", certificate_date=reg_day - timedelta(days=20),
+                            region=region, price_uzs=300_000, rating=0, sessions=0, resolved=0, reviews=0, years=n % 5 + 1,
+                            bio="Oliy yuridik maʼlumot, 12-modda talablariga javob berishini tasdiqladi.", is_demo=True, approved=False,
+                            rejected_at=datetime(2026, 12, 18, 11, 0, tzinfo=TZ) if rejected else None, review_note=rejected))
     for m in out:
         if not m.resolved:
             m.resolved = round(m.sessions * 0.62)
@@ -129,7 +143,7 @@ def seed(wipe: bool = False) -> int:
     if Case.objects.exists():
         return Case.objects.count()
     User = get_user_model()
-    mediators = make_mediators(rng)
+    mediators = [m for m in make_mediators(rng) if m.approved]  # applicants get no cases
     pool, _ = User.objects.get_or_create(username="demo-fuqarolar")
     pool.set_unusable_password()
     pool.save()
@@ -255,7 +269,10 @@ def seed(wipe: bool = False) -> int:
     for c in cases:
         if c.status == "agreed" and c.fee_uzs:
             commission = round(c.fee_uzs * COMMISSION_RATE)
-            payouts.append(Payout(case=c, mediator=c.mediator, amount_uzs=c.fee_uzs - commission, commission_uzs=commission, reason="agreed", at=c.agreed_at))
+            # the operator has sent older ones by bank; the recent ones are still due (v1, docs 05 "payout")
+            paid = c.agreed_at + timedelta(days=2) if c.agreed_at < datetime(2026, 11, 25, tzinfo=TZ) else None
+            payouts.append(Payout(case=c, mediator=c.mediator, amount_uzs=c.fee_uzs - commission, commission_uzs=commission, reason="agreed",
+                                  at=c.agreed_at, paid_at=paid, reference=f"PT-{c.code[-4:]}-{c.agreed_at:%m%d}" if paid else ""))
     Payout.objects.bulk_create(payouts)
     # Art. 29: the sealed showcase agreement names both parties in full, with addresses
     sealed = next(c for c in cases if c.code == "MD-2026-0041")

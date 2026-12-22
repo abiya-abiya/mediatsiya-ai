@@ -8,6 +8,7 @@ import { AiSourceChip, Avatar, StatusBadge } from "@/components/brand/bits";
 import { dateUz, som } from "@/lib/format";
 import { BASIS_LABEL, DISPUTE_LABEL, REGION_LABEL } from "@/lib/labels";
 import type { Behalf, Case, CaseEvent, Position } from "@/lib/types";
+import { claimantStep, StepLine } from "./next-step";
 
 export function CaseCard({ item, href, index = 0 }: { item: Case; href: string; index?: number }) {
   return (
@@ -24,12 +25,12 @@ export function CaseCard({ item, href, index = 0 }: { item: Case; href: string; 
           <StatusBadge status={item.status} />
         </div>
         <p className="mt-2 line-clamp-2 text-[0.95rem] text-ink-soft">{item.description}</p>
-        <div className="mt-4 flex items-center justify-between gap-3 text-sm text-ink-soft">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-rule pt-3 text-sm text-ink-soft">
+          <StepLine step={claimantStep(item)} className="-ml-1" />
           <span className="flex items-center gap-2">
-            <Avatar name={item.respondent.name || "?"} className="size-7 text-[0.65rem]" />
-            {item.respondent.name}
+            <Avatar name={item.respondent.name || "?"} className="size-6 text-[0.6rem]" />
+            {item.respondent.name} · {dateUz(item.updated_at, false)}
           </span>
-          <span>{dateUz(item.updated_at, false)}</span>
         </div>
       </Link>
     </motion.div>

@@ -16,7 +16,6 @@ from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
-from accounts.views import role_of
 from cases.models import Case
 from cases.procedure import accept_terms, can_terminate, expire_if_due, extend, preview, quote, terminate
 from cases.serializers import signatories
@@ -40,8 +39,6 @@ def case_for_user(request, case_id) -> tuple[Case, str]:
         return case, "mediator"
     if case.claimant_id == user.id:
         return case, "claimant"
-    if role_of(user) == "admin":
-        return case, "mediator"
     raise NotFound("Ish topilmadi")
 
 

@@ -53,6 +53,7 @@ Uzoq muddatli maqsad: Oʻzbekistonda suddan tashqari hal qilinadigan nizolar ulu
 | FT-18 | Kelishuv loyihasi ikkala tomonga tasdiqlash uchun yuboriladi; ikkalasi tasdiqlamaguncha mediator muhrlay olmaydi; matn o'zgarsa, tasdiq qayta so'raladi | Tayyor |
 | FT-19 | Vakil orqali murojaat (10, 11-m.): foydalanuvchi boshqa jismoniy shaxs yoki tashkilot nomidan murojaat qiladi, vakillik asosi va hujjatini kiritadi; kelishuvda taraf va vakilning F.I.Sh. va manzili ko'rsatiladi (29-m.). Hujjat haqiqiyligini tekshirish keyin | Tayyor (demo) |
 | FT-20 | v1 talablari (`murosa-toliq.md`): mediator har ish uchun narx aytadi yoki rad etadi (0 — tekin); taraflar tartib-taomil kelishuvini qabul qilib, ulushini toʻlagach mediatsiya boshlanadi, 7 kunda toʻlanmasa bekor; pul faqat mediator bosh tortsa qaytadi; kelishuv qoʻlda imzolanib, skan yuklangach muhrlanadi; ijro yoʻli matni; hujjat yuklash; alohida roziliklar (AI ixtiyoriy); SMS kod bilan telefon va taklifga rozilik; sayt ichidagi xabarlar. OneID va haqiqiy SMS/Click/Payme keyin | Tayyor (demo) |
+| FT-21 | Administrator paneli (FT-18, `murosa-toliq.md`): mediator arizalarini tasdiqlash/rad etish izoh bilan, ishlar va mediatorlarni filtr va qidiruv bilan koʻrish, mediatorlarga toʻlovni bank raqami bilan belgilash, foydalanuvchini bloklash; maxfiy maʼlumotlar adminga koʻrinmaydi. Ikki bosqichli kirish va IP cheklovi keyin | Tayyor (demo) |
 
 ## AI talablari
 

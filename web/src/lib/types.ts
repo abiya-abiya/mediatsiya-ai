@@ -169,7 +169,7 @@ export type Payment = {
   respondent_paid_at: string | null;
   status: "pending" | "held" | "released";
 };
-export type User = { id: string; name: string; role: Role; pending?: boolean };
+export type User = { id: string; name: string; role: Role; pending?: boolean; rejected_note?: string };
 export type LoginResponse = { token: string; user: User };
 export type InvitePublic = {
   code: string;
@@ -234,3 +234,98 @@ export type Room = {
   proposed_session_at: string | null;
   quote?: Quote | null;
 } & ProcedureState;
+
+/* Operator panel (FT-18, /api/admin/). No positions, chats, brief or agreement text: docs 04, "Ruxsatlar". */
+export type Paged<T> = { count: number; page: number; pages: number; results: T[] };
+export type MediatorStatus = "pending" | "approved" | "rejected" | "removed";
+export type AdminOverview = {
+  cases: { total: number; by_status: Partial<Record<CaseStatus, number>> };
+  mediators: { approved: number; pending: number };
+  users: number;
+  money: { held_uzs: number; payouts_due_uzs: number; payouts_due: number; commission_uzs: number };
+  applications: { id: string; name: string; registry_no: string; region: Region }[];
+  recent: { case_id: string; code: string; label: string; at: string }[];
+};
+export type AdminMediator = {
+  id: string;
+  name: string;
+  status: MediatorStatus;
+  registry_no: string;
+  registry_date: string | null;
+  certificate_no: string;
+  certificate_date: string | null;
+  areas: Area[];
+  languages: Lang[];
+  region: Region;
+  address: string;
+  phone: string;
+  email: string;
+  price_uzs: number;
+  years: number;
+  bio: string;
+  rating: number;
+  resolved: number;
+  username: string;
+  joined: string | null;
+  active_cases: number;
+  review_note: string;
+  rejected_at: string | null;
+  removed_at: string | null;
+};
+export type AdminCase = {
+  id: string;
+  code: string;
+  status: CaseStatus;
+  dispute_type: DisputeType;
+  region: Region;
+  amount_uzs: number | null;
+  claimant: string;
+  respondent: string;
+  mediator: string;
+  fee_uzs: number | null;
+  created_at: string;
+  updated_at: string;
+};
+export type AdminPayout = {
+  id: number;
+  case_id: string;
+  code: string;
+  mediator: string;
+  mediator_phone: string;
+  amount_uzs: number;
+  commission_uzs: number;
+  reason: string;
+  at: string;
+  paid_at: string | null;
+  reference: string;
+};
+export type AdminCaseDetail = AdminCase & {
+  description: string;
+  claimant_phone: string;
+  respondent_phone: string;
+  represented: boolean;
+  mediator_id: string | null;
+  proposed_mediator: string;
+  quote: Quote | null;
+  payment: Payment | null;
+  held_uzs: number;
+  payouts: AdminPayout[];
+  procedure_deadline: string | null;
+  agreed_at: string | null;
+  termination_reason: string;
+  has_agreement: boolean;
+  documents: number;
+  events: { label: string; at: string }[];
+};
+export type AdminUser = {
+  id: number;
+  username: string;
+  name: string;
+  role: Role;
+  phone: string;
+  phone_verified: boolean;
+  is_active: boolean;
+  joined: string;
+  last_login: string | null;
+  cases: number;
+};

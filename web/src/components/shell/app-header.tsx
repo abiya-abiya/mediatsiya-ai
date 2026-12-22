@@ -2,7 +2,7 @@
 
 import { LogOut } from "lucide-react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { notFound, usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { cn } from "cn";
 import { Logo } from "@/components/brand/logo";
@@ -22,8 +22,11 @@ const NAV: Record<Role, { href: string; label: string }[]> = {
   ],
   mediator: [{ href: "/mediator", label: "Ishlar" }],
   admin: [
-    { href: "/#statistika", label: "Statistika" },
-    { href: "/admin/", label: "Operator paneli" },
+    { href: "/boshqaruv", label: "Umumiy" },
+    { href: "/boshqaruv/arizalar", label: "Mediatorlar" },
+    { href: "/boshqaruv/ishlar", label: "Ishlar" },
+    { href: "/boshqaruv/tolovlar", label: "Toʻlovlar" },
+    { href: "/boshqaruv/foydalanuvchilar", label: "Foydalanuvchilar" },
   ],
 };
 
@@ -34,7 +37,8 @@ const GUEST_NAV = [
   { href: "/huquq", label: "Huquqiy yordamchi" },
 ];
 
-const active = (path: string, href: string) => (href === "/" ? path === "/" : !href.includes("#") && path.startsWith(href));
+// "/" and "/boshqaruv" are parents of other nav items, so they light up only on their own page
+const active = (path: string, href: string) => (href === "/" || href === "/boshqaruv" ? path === href : !href.includes("#") && path.startsWith(href));
 
 /** Signed in: avatar, name and role (a link to the cabinet) plus logout. Signed out: login and register. */
 export function UserMenu() {
@@ -126,8 +130,10 @@ export function AppHeader() {
 }
 
 /** Client guard: sends visitors without the right role to /kirish. */
-export function RequireRole({ roles, children }: { roles: Role[]; children: React.ReactNode }) {
+export function RequireRole({ roles, children, hidden }: { roles: Role[]; children: React.ReactNode; hidden?: boolean }) {
   const { user, ready } = useUser();
+  // hidden: a page whose existence a visitor should not learn (the operator panel) answers "not found" to guests
+  if (hidden && ready && !user) notFound();
   const router = useRouter();
   const path = usePathname();
   const allowed = !!user && roles.includes(user.role);
@@ -147,11 +153,11 @@ export function RequireRole({ roles, children }: { roles: Role[]; children: Reac
   return <>{children}</>;
 }
 
-export function AppShell({ roles, children, wide }: { roles: Role[]; children: React.ReactNode; wide?: boolean }) {
+export function AppShell({ roles, children, wide, hidden }: { roles: Role[]; children: React.ReactNode; wide?: boolean; hidden?: boolean }) {
   return (
     <>
       <AppHeader />
-      <RequireRole roles={roles}>
+      <RequireRole roles={roles} hidden={hidden}>
         <main className={cn("mx-auto w-full flex-1 px-4 pt-6 pb-16 sm:pt-10", wide ? "max-w-6xl" : "max-w-3xl")}>{children}</main>
       </RequireRole>
     </>

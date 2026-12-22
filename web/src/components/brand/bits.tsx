@@ -22,7 +22,7 @@ export function AiSourceChip({ source, className }: { source: AiSource | undefin
   );
 }
 
-const TONE: Record<string, string> = {
+export const TONE: Record<string, string> = {
   ink: "bg-ink-wash text-ink",
   warn: "bg-warn-tint text-[#7a4f12]",
   accord: "bg-accord-tint text-accord-strong",

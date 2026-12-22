@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 import useSWR from "swr";
+import { claimantStep } from "@/components/case/next-step";
 import { CaseCard } from "@/components/case/parts";
 import { AppShell } from "@/components/shell/app-header";
 import { ConsentCard, PhoneVerify } from "@/components/shell/consent";
@@ -56,14 +57,42 @@ function List() {
           </Button>
         </div>
       )}
-      <div className="grid gap-3">
-        {data?.map((c, i) => (
-          <CaseCard key={c.id} item={c} href={`/ishlar/${c.id}`} index={i} />
-        ))}
-      </div>
+      {data && data.length > 0 && <Grouped cases={data} />}
       <div className="mt-8">
         <ConsentCard />
       </div>
+    </div>
+  );
+}
+
+const GROUPS = [
+  { kind: "act", title: "Sizdan harakat kutilmoqda" },
+  { kind: "wait", title: "Jarayonda" },
+  { kind: "done", title: "Yakunlangan" },
+] as const;
+
+/** Cases grouped by whose move it is, so the ones that need the user come first. */
+function Grouped({ cases }: { cases: Case[] }) {
+  let i = 0;
+  return (
+    <div className="space-y-8">
+      {GROUPS.map((g) => {
+        const rows = cases.filter((c) => claimantStep(c).kind === g.kind);
+        if (!rows.length) return null;
+        return (
+          <section key={g.kind}>
+            <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold tracking-[0.08em] text-ink-soft uppercase">
+              {g.title}
+              <span className={g.kind === "act" ? "rounded-full bg-accord px-2 text-xs text-white tabular" : "rounded-full bg-muted px-2 text-xs tabular"}>{rows.length}</span>
+            </h2>
+            <div className="grid gap-3">
+              {rows.map((c) => (
+                <CaseCard key={c.id} item={c} href={`/ishlar/${c.id}`} index={i++} />
+              ))}
+            </div>
+          </section>
+        );
+      })}
     </div>
   );
 }

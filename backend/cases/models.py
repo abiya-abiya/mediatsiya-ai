@@ -170,6 +170,9 @@ class Payout(models.Model):
     commission_uzs = models.PositiveIntegerField("Komissiya")
     reason = models.CharField("Sabab", max_length=20)  # agreed | terminated | dropped | expired
     at = models.DateTimeField(default=timezone.now)
+    # v1: the operator transfers the money by bank and records the transfer number (docs 05, "payout")
+    paid_at = models.DateTimeField("Bank orqali oʻtkazilgan", null=True, blank=True)
+    reference = models.CharField("Toʻlov topshirigʻi raqami", max_length=60, blank=True)
 
     class Meta:
         unique_together = [("case", "mediator")]

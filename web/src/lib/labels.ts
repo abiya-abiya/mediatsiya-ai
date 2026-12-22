@@ -58,7 +58,7 @@ export const ROLE_LABEL: Record<Role, string> = {
 export const ROLE_HOME: Record<Role, string> = {
   claimant: "/ishlar",
   mediator: "/mediator",
-  admin: "/",
+  admin: "/boshqaruv",
 };
 
 /** Paths each role may open. Used to ignore a `?next=` that belongs to another role. */

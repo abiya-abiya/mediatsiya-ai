@@ -115,8 +115,8 @@ export default function DemoPage() {
           <Wand2 className="size-4" /> Ikkinchi tomon javoblarini avtomatik toʻldirish
         </Button>
         <Button asChild variant="outline" className="w-full justify-start">
-          <Link href="/admin/" target="_blank">
-            <KeyRound className="size-4" /> Operator paneli (Django admin)
+          <Link href="/boshqaruv" target="_blank">
+            <KeyRound className="size-4" /> Boshqaruv paneli
           </Link>
         </Button>
       </section>

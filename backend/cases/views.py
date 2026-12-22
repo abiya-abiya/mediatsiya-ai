@@ -80,7 +80,7 @@ def visible_cases(user):
     qs = Case.objects.select_related("claimant__profile", "mediator", "proposed_mediator", "review").prefetch_related("events", "payouts")
     role = role_of(user)
     if role == "admin":
-        return qs
+        return qs.none()  # positions, brief and agreement text are the parties' (docs 04, "Ruxsatlar"); the panel uses /api/admin/
     if role == "mediator":
         return qs.filter(mediator__user=user)
     return qs.filter(claimant=user)
@@ -430,5 +430,7 @@ def payouts(request):
 
     rows = Payout.objects.filter(mediator__user=request.user).select_related("case").order_by("-at")
     items = [{"code": p.case.code, "case_id": str(p.case_id), "amount_uzs": p.amount_uzs, "commission_uzs": p.commission_uzs,
-              "reason": p.reason, "at": p.at} for p in rows[:100]]
-    return Response({"total_uzs": sum(p.amount_uzs for p in rows), "items": items})
+              "reason": p.reason, "at": p.at, "paid_at": p.paid_at} for p in rows[:100]]
+    paid = sum(p.amount_uzs for p in rows if p.paid_at)
+    # total: earned so far; paid: already sent by bank (the operator records it); due: earned, not sent yet
+    return Response({"total_uzs": sum(p.amount_uzs for p in rows), "paid_uzs": paid, "due_uzs": sum(p.amount_uzs for p in rows) - paid, "items": items})

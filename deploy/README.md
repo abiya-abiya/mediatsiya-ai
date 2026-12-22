@@ -1,6 +1,6 @@
 # EC2 deploy (role A)
 
-Backend: `https://<ip-with-dashes>.sslip.io` (nginx + Let's Encrypt in front of gunicorn on 127.0.0.1:8000). Netlify proxies `/api/*` and `/admin/*` to it.
+Backend: `https://<ip-with-dashes>.sslip.io` (nginx + Let's Encrypt in front of gunicorn on 127.0.0.1:8000). Netlify proxies `/api/*` to it. Django's own admin is off unless `DJANGO_ADMIN=1` is in `/etc/mediatsiya.env`; operators use `/boshqaruv`.
 
 ## 1. AWS console, region eu-central-1 (Frankfurt)
 

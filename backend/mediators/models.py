@@ -46,6 +46,8 @@ class Mediator(models.Model):
     bio = models.TextField("Qoʻshimcha maʼlumot", blank=True)
     is_demo = models.BooleanField("Demo", default=True)
     approved = models.BooleanField("Tasdiqlangan", default=True)  # self-registered mediators start False
+    rejected_at = models.DateTimeField("Ariza rad etilgan", null=True, blank=True)
+    review_note = models.CharField("Administrator izohi", max_length=500, blank=True)  # shown to the applicant on rejection
 
     class Meta:
         verbose_name = "Mediator"
@@ -54,3 +56,8 @@ class Mediator(models.Model):
 
     def __str__(self):
         return self.name
+
+    @property
+    def status(self):
+        """The registry application: pending → approved or rejected; an approved one can be removed (docs 05)."""
+        return "removed" if self.removed_at else "approved" if self.approved else "rejected" if self.rejected_at else "pending"

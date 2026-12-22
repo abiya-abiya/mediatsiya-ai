@@ -20,9 +20,12 @@ def user_json(user):
 
     profile = getattr(user, "profile", None)
     role = role_of(user)
-    # pending: a self-registered mediator the admin has not approved yet
-    pending = role == "mediator" and Mediator.objects.filter(user=user, approved=False).exists()
-    return {"id": str(user.id), "name": profile.full_name if profile else user.username, "role": role, "pending": pending}
+    # pending: a self-registered mediator the admin has not reviewed yet; rejected: reviewed and turned down, with the reason
+    m = Mediator.objects.filter(user=user).first() if role == "mediator" else None
+    out = {"id": str(user.id), "name": profile.full_name if profile else user.username, "role": role, "pending": bool(m and m.status == "pending")}
+    if m and m.status == "rejected":
+        out["rejected_note"] = m.review_note
+    return out
 
 
 @api_view(["POST"])

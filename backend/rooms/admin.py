@@ -1,12 +1,6 @@
 from django.contrib import admin
 
-from .models import Approval, Document, Meeting, Message
-
-
-@admin.register(Message)
-class MessageAdmin(admin.ModelAdmin):
-    list_display = ("case", "party", "sender", "text", "created_at")
-    list_filter = ("party", "sender")
+from .models import Approval, Document, Meeting
 
 
 @admin.register(Meeting)
