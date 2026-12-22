@@ -226,6 +226,27 @@ Docs `murosa-toliq.md` (02, 04, 06). OneID is not integrated; SMS has no provide
 
 AI endpoints skip the model (fallback answer) when the signed-in user withdrew AI consent, or a visitor sends `ai_consent: false`.
 
+## Operator panel (FT-18, additive)
+
+Site page `/boshqaruv`; guests get a 404 there. Django's own `/admin/` is off unless `DJANGO_ADMIN=1` and otherwise redirects to `/boshqaruv`. Every endpoint needs role `admin` (403 otherwise).
+The operator never gets positions, chats, the AI brief or the agreement text (docs 04, "Ruxsatlar"): role `admin`
+now gets an empty `GET /api/cases/` and 404 on `/api/cases/{id}/` and `/api/rooms/{id}/…`.
+
+| Method and path | Request → response |
+|---|---|
+| `GET /api/admin/overview/` | → `{cases: {total, by_status}, mediators: {approved, pending}, users, money: {held_uzs, payouts_due_uzs, payouts_due, commission_uzs}, applications: [{id, name, registry_no, region}], recent: [{case_id, code, label, at}]}` |
+| `GET /api/admin/mediators/?status=pending\|approved\|rejected\|removed&q=&page=` | → `Paged<AdminMediator>` (registry fields, `status`, `review_note`, `active_cases`, `username`, `joined`) |
+| `POST /api/admin/mediators/{id}/` | `{action: approve\|reject\|remove\|restore, note}` (`reject` needs `note`) → `AdminMediator` |
+| `GET /api/admin/cases/?status=&type=&region=&q=&page=` | → `Paged<{id, code, status, dispute_type, region, amount_uzs, claimant, respondent, mediator, fee_uzs, created_at, updated_at}>` |
+| `GET /api/admin/cases/{id}/` | → the row plus `description`, masked phones, `quote`, `payment`, `held_uzs`, `payouts`, `has_agreement`, `documents` (count), `events` |
+| `GET /api/admin/payouts/?status=due\|paid&page=` | → `Paged<{id, case_id, code, mediator, mediator_phone, amount_uzs, commission_uzs, reason, at, paid_at, reference}>` |
+| `POST /api/admin/payouts/{id}/` | `{reference}` (bank transfer number) → the payout, `paid_at` set |
+| `GET /api/admin/users/?role=&state=active\|blocked&q=&page=` | → `Paged<{id, username, name, role, phone, phone_verified, is_active, joined, last_login, cases}>` |
+| `POST /api/admin/users/{id}/` | `{is_active: bool}` → the user; blocking signs them out; admins cannot be blocked |
+
+`Paged<T>` = `{count, page, pages, results: T[]}`, 25 per page. Also additive: `User.rejected_note` (a rejected mediator
+applicant sees the reason), and `GET /api/payouts/` adds `paid_uzs`, `due_uzs` and `items[].paid_at`.
+
 ## Fixtures
 
 `contract/fixtures/` holds one example response per shape. The frontend's mock mode serves them, and
